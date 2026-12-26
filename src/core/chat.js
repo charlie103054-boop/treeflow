@@ -179,7 +179,7 @@ class Chat extends EventEmitter {
   }
 
   saveSession(id, used = 0) {
-    if (id) context.atomic(this.sessionFile, { sessionId: id, used });
+    if (id) context.atomic(this.sessionFile, { sessionId: id, used, dir: this.tree.dir });
   }
 
   contextStatus() {
@@ -538,6 +538,11 @@ class Chat extends EventEmitter {
       model,
     ];
     let state = context.readState(this.sessionFile);
+    // 方案是從別處複製來的：不接原本那份對話，免得兩份混在一起
+    if (state.sessionId && state.dir && path.resolve(state.dir).toLowerCase() !== path.resolve(this.tree.dir).toLowerCase()) {
+      this.rotate('這是複製來的方案', true);
+      state = context.readState(this.sessionFile);
+    }
     const auto = this.settings.autoContext !== false;
     const ceiling = context.budget(this.settings);
     if (auto && state.sessionId && (state.used == null || state.used + context.estimate(prompt) + 1200 >= ceiling * .75)) {

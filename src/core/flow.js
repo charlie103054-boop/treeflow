@@ -546,6 +546,7 @@ class Flow extends EventEmitter {
   async doTest(j) {
     const integ = this.runner.integration;
     if (integ?.idle) return null;
+    let ran = false; // 有沒有真的跑過整合驗收
     const bad = [], files = this.jobFiles(j);
     for (const rel of files) {
       const r = await syntax(path.resolve(this.tree.dir, rel));
@@ -562,6 +563,7 @@ class Flow extends EventEmitter {
         for (let n = this.tree.parentOf(w.node); n && !checked.has(n.id); n = this.tree.parentOf(n.id)) {
           checked.add(n.id);
           const last = integ.latest(n);
+          if (last?.ok && Date.parse(last.time) >= since) ran = true;
           if (last && last.ok === false && Date.parse(last.time) >= since) bad.push({ file: null, why: '整合驗收：' + (last.checks || []).filter(c => !c.ok).map(c => c.cmd + ' ' + (c.output || '')).join('；') });
         }
       }
@@ -569,7 +571,7 @@ class Flow extends EventEmitter {
     j.why = cut(bad.map(b => b.why).join('；'), 1200);
     j.badFiles = bad.map(b => b.file).filter(Boolean);
     if (bad.length) return 'fail';
-    this.say(j, '自動測試過了');
+    this.say(j, ran ? '自動測試過了' : '語法檢查過了；這次沒有別的自動測試可跑');
     return 'pass';
   }
   jobFiles(j) { return j.work.filter(w => this.tree.has(w.node)).map(w => w.file); }
