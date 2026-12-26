@@ -39,6 +39,7 @@ const DISPATCH_BLOCK = /```派出[^\n]*\n([\s\S]*?)```/g;
 const KEYS = {
   給: 'target',
   前置: 'dependsOn',
+  接手: 'replaces',
   參考: 'ref',
   可讀: 'read',
   可寫: 'write',
@@ -91,6 +92,7 @@ function rulesText(name, askMode = true, fullAuto = false) {
     '把使用者的需求拆成「一件事一張任務卡」，用一般的話說明並詢問使用者意見。',
     '任務卡也可選填「可並行」（布林值，僅供標示）與「待決定」（文字，寫下派出前需使用者決定的問題）。',
     '跨分支先填「前置」已存在的卡號清單，不可預猜卡號。「參考」給摘要，「可讀」給全文，「可寫」只可縮小到目標下已掛載的檔案。路徑用方案相對路徑。需要或交付介面時填「可用介面」「要提供的介面」。',
+    '另開一張卡接手卡住的工作時，填「接手: T-001」（原卡號），不要把原卡列入前置。',
     '提出任務卡時，輸出 ```任務卡 區塊（YAML）。鍵：給（分支名稱或 ID）、目標、完成條件（清單）、驗收指令；選填：細節、供應商、模型、上限。必須符合下面的任務卡規範。',
     '使用者明確同意後，才輸出 ```派出 區塊，每行一個卡號。未經同意不得派出。',
     '只有本人這輪在對話框寫出卡號並要求管理時，才可用管理區塊，每行一個指令，退回必填原因。取消保留原卡，已取消須恢復才能派出。範例：',
@@ -121,7 +123,7 @@ class Chat extends EventEmitter {
     this.inboxFile = path.join(this.dir, 'inbox.jsonl');
     this.offsetFile = path.join(this.dir, 'inbox.offset');
     this.chain = Promise.resolve();
-    this.busy = false;
+    this.pending = 0;
     this.timer = null;
     this.inboxBusy = false;
     this.onLog = (a, b, c) => {
@@ -200,12 +202,10 @@ class Chat extends EventEmitter {
   }
 
   requestRotation() {
-    const job = this.chain.then(() => {
+    return this.enqueue(() => {
       this.rotate('手動交接');
       return this.contextStatus();
     });
-    this.chain = job.catch(() => {});
-    return job;
   }
 
   appendHistory(line) {
@@ -230,20 +230,22 @@ class Chat extends EventEmitter {
   }
 
   // ---------- 送訊息 ----------
-  send(text, { from = '電腦', dialog = false, quote } = {}) {
-    const p = this.chain.then(() => this.turn(text, from, dialog === true, quote));
+  get busy() { return this.pending > 0; }
+
+  // 排隊時就算忙碌，避免切換方案或更新時漏掉還沒開始的對話。
+  enqueue(fn) {
+    this.pending++;
+    const p = this.chain.then(fn).finally(() => { this.pending--; });
     this.chain = p.catch(() => {});
     return p;
   }
 
+  send(text, { from = '電腦', dialog = false, quote, ideaId } = {}) {
+    return this.enqueue(() => this.turn(text, from, dialog === true, quote, ideaId));
+  }
+
   edit(id, text, { dialog = false } = {}) {
-    const p = this.chain.then(async () => {
-      this.busy = true;
-      try { return await this.editTurn(id, text, dialog === true); }
-      finally { this.busy = false; }
-    });
-    this.chain = p.catch(() => {});
-    return p;
+    return this.enqueue(() => this.editTurn(id, text, dialog === true));
   }
 
   async editTurn(id, text, dialog) {
@@ -623,7 +625,7 @@ class Chat extends EventEmitter {
     if (!this.offers(provider)) throw Error('主對話不支援這個 AI');
     model = String(model || '').trim();
     if (!/^[\w.:@/\[\]-]{0,80}$/.test(model)) throw Error('模型名稱格式不對');
-    const job = this.chain.then(() => {
+    return this.enqueue(() => {
       const old = this.picked(), before = this.modelFor(old.provider);
       if (old.chosen && old.provider === provider && old.model === model) return this.modelStatus();
       context.atomic(this.modelFile, { provider, model });
@@ -636,8 +638,6 @@ class Chat extends EventEmitter {
       }
       return this.modelStatus();
     });
-    this.chain = job.catch(() => {});
-    return job;
   }
 
   // GPT 和 Gemini 每輪都給完整前情，讀的是臨時複本；私人檔案與金鑰不會複製進去。
@@ -755,7 +755,7 @@ class Chat extends EventEmitter {
     return this.askAI(held, prompt, true);
   }
 
-  async turn(text, from, dialog = false, quote) {
+  async turn(text, from, dialog = false, quote, ideaId) {
     text = maskAnthropic(text);
     const ref = typeof quote === 'string' && this.tree.has(quote) ? this.tree.get(quote) : null;
     const user = this.add('user', from, text, [], ref ? { quote: { id: quote, name: ref.name } } : {});
@@ -766,18 +766,19 @@ class Chat extends EventEmitter {
       this.add('system', '系統', `${this.projectName()}這一輪執行失敗：${e && e.message ? e.message : e}`);
       return null;
     }
-    return this.respond(reply, user.id, dialog && typeof text === 'string' ? text : '');
+    const original = dialog && typeof text === 'string' ? text : '';
+    return this.respond(reply, user.id, original, undefined, !!original, from === '靈感清單' ? ideaId : undefined);
   }
 
-  async respond(reply, replyTo, original, keep, own = !!original) {
-    const { shown, cardIds, errors, createdCards } = this.apply(reply, original, keep);
+  async respond(reply, replyTo, original, keep, own = !!original, ideaId) {
+    const { shown, cardIds, errors, createdCards } = this.apply(reply, original, keep, ideaId);
     const msg = this.add('agent', '電腦', shown, cardIds, { replyTo, createdCards });
-    if (errors.length) await this.turnRetry(errors, cardIds.length, replyTo, keep, own);
+    if (errors.length) await this.turnRetry(errors, cardIds.length, replyTo, keep, own, ideaId);
     return msg;
   }
 
   // 被擋下的區塊把全部原因交回 AI 改寫，最多 RETRIES 次；還是不行就馬上說出來，不讓流程無聲停住。
-  async turnRetry(reasons, created = 0, replyTo, keep, own = false) {
+  async turnRetry(reasons, created = 0, replyTo, keep, own = false, ideaId) {
     let errors = [].concat(reasons);
     for (let n = 0; errors.length && n < RETRIES; n++) {
       const text = `上一則有 ${errors.length} 個地方被擋下：\n${errors.map(e => '- ' + e).join('\n')}\n` +
@@ -789,7 +790,7 @@ class Chat extends EventEmitter {
         errors = [`重提失敗：${e && e.message ? e.message : e}`];
         break;
       }
-      const r = this.apply(reply, '', keep);
+      const r = this.apply(reply, '', keep, ideaId);
       this.add('agent', '電腦', r.shown, r.cardIds, { replyTo, createdCards: r.createdCards });
       created += r.cardIds.length;
       errors = r.errors;
@@ -798,13 +799,14 @@ class Chat extends EventEmitter {
     this.add('system', '系統', `${this.projectName()}重提後仍被擋下，已停止重試：${errors.join('；')}`);
     // 靈感清單的這一項一張卡都沒開成，直接標成等你決定，不用等逾時。
     const ideas = require('./ideas');
-    if (!created && this.tree.root?.fullAuto === true && ideas.current(this.tree)) {
+    const current = !created && this.tree.root?.fullAuto === true && ideas.current(this.tree);
+    if (current && (!this.flow?.enabled || current.id === ideaId)) {
       ideas.applyBlock(this.tree, { 狀態: '等你決定', 問題: '任務卡一直被擋下：' + errors[0], 建議: '照任務卡規範重新拆卡' });
     }
   }
 
   // 解析回覆中的區塊，建立卡、派工，回傳顯示用文字
-  apply(reply, original = '', keep) {
+  apply(reply, original = '', keep, ideaId) {
     const cardIds = [];
     const errors = [];
     let shown = String(reply);
@@ -865,8 +867,8 @@ class Chat extends EventEmitter {
     // 流程開著：主管只提功能，由使用者確認後照圖示往下跑。靈感清單是使用者按了「依序做」，不再逐項確認。
     if (this.flow?.enabled) shown = shown.replace(/```功能[^\n]*\n([\s\S]*?)```/g, (_all, body) => {
       try {
-        const running = this.tree.root.ideasRunning === true && !!require('./ideas').current(this.tree);
-        const jobs = this.flow.propose(body, { auto: running });
+        const running = !!ideaId && this.tree.root.ideasRunning === true && require('./ideas').current(this.tree)?.id === ideaId;
+        const jobs = this.flow.propose(body, { auto: running, ideaId: running ? ideaId : null });
         return jobs.map(j => '〔' + (running ? '開始做' : '等你確認') + '：' + this.flow.feature(j.feature).name + '〕').join('\n');
       } catch (e) {
         errors.push(e.message);
@@ -926,7 +928,8 @@ class Chat extends EventEmitter {
           this.add('system', '系統', '編輯訊息不能另外派出舊卡 ' + id);
           continue;
         }
-        const c = this.cards.get(id);
+        let c;
+        try { c = this.cards.get(id); } catch {} // 卡號格式錯誤或找不到卡，仍要處理下一張
         if (c && c.status === '待辦') {
           if (failedDispatch.has(id) || !this.dispatch(id, failedDispatch)) continue;
           cardIds.push(id);
@@ -991,7 +994,7 @@ class Chat extends EventEmitter {
     for (const id of card.dependsOn) {
       let status;
       try { status = this.cards.get(id).status; } catch { continue; } // 卡號不存在另外會擋
-      if (status === '卡住' || status === '已取消') throw Error('前置 ' + id + ' ' + (status === '卡住' ? '已經卡住' : '已取消') + '，不會自己完成，填它當前置會一直等。這張是要接手剩下的工作，就把它從前置拿掉');
+      if (status === '卡住' || status === '已取消') throw Error('前置 ' + id + ' ' + (status === '卡住' ? '已經卡住' : '已取消') + '，不會自己完成，填它當前置會一直等。請從前置拿掉，接手卡住的工作改填「接手: 原卡號」');
     }
     const slash = s => String(s).replace(/\\/g, '/'), rel = n => slash(this.tree.relOf(this.tree.absPath(n)));
     const mine = new Set((node.type === 'file' ? [node] : this.tree.subtreeFiles(node.id)).map(rel));

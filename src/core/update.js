@@ -11,20 +11,12 @@ const { spawn } = require('child_process');
 
 const SKIP = new Set(['node_modules', '.tree', '.git']);
 
-function hash(file) {
-  return crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
-}
-
 // 回傳 rel → 絕對路徑（只收 src/ 底下的檔案和 package.json）
 function listFiles(root) {
   const out = new Map();
   const walk = (dir) => {
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
+    // 掃描失敗不能當成整個資料夾被刪掉。
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const e of entries) {
       if (SKIP.has(e.name)) continue;
       const p = path.join(dir, e.name);
@@ -42,32 +34,37 @@ function listFiles(root) {
 function holdPath(devRoot) { return path.join(devRoot, '.tree', 'update-hold'); }
 function held(devRoot) { return fs.existsSync(holdPath(devRoot)); }
 
-// 比較兩邊，回傳 { changed: [rel], removed: [rel], rendererOnly, needsRebuild, held }
+// 比較兩邊；內容指紋涵蓋所有來源檔，套用時只寫入這次比對過的內容。
 function diff(devRoot, appRoot) {
   if (held(devRoot)) return { changed: [], removed: [], rendererOnly: false, needsRebuild: false, held: true };
+  const pkg = fs.readFileSync(path.join(devRoot, 'package.json'));
+  const source = JSON.parse(pkg.toString('utf8'));
+  const installed = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
+  if (typeof source.name !== 'string' || !source.name.trim() || source.name !== installed.name) throw Error('開發資料夾的套件名稱不符');
   const dev = listFiles(devRoot);
+  for (const rel of ['package.json', 'src/boot.js', 'src/main.js']) {
+    if (!dev.has(rel) || !fs.statSync(dev.get(rel)).size) throw Error('開發資料夾缺少完整的 ' + rel);
+  }
   const app = listFiles(appRoot);
   const changed = [];
   const removed = [];
-  for (const [rel, p] of dev) {
+  const files = new Map(), hash = crypto.createHash('sha256');
+  for (const rel of [...dev.keys()].sort()) {
+    const bytes = rel === 'package.json' ? pkg : fs.readFileSync(dev.get(rel));
+    hash.update(JSON.stringify([rel, bytes.length])).update(bytes);
     const q = app.get(rel);
-    if (!q || fs.statSync(p).size !== fs.statSync(q).size || hash(p) !== hash(q)) changed.push(rel);
+    if (!q || !bytes.equals(fs.readFileSync(q))) {
+      changed.push(rel);
+      files.set(rel, bytes);
+    }
   }
   for (const rel of app.keys()) if (!dev.has(rel)) removed.push(rel);
   const all = [...changed, ...removed];
-  let needsRebuild = false;
-  if (changed.includes('package.json')) {
-    // 相依套件變了，node_modules 也要換，軟更新做不到
-    const deps = (f) => {
-      try {
-        return JSON.stringify(JSON.parse(fs.readFileSync(f, 'utf8')).dependencies || {});
-      } catch {
-        return '';
-      }
-    };
-    needsRebuild = deps(path.join(devRoot, 'package.json')) !== deps(path.join(appRoot, 'package.json'));
-  }
+  // 相依套件變了，node_modules 也要換，軟更新做不到
+  const needsRebuild = JSON.stringify(source.dependencies || {}) !== JSON.stringify(installed.dependencies || {});
   return {
+    sig: hash.digest('hex'),
+    files,
     changed,
     removed,
     rendererOnly: all.length > 0 && all.every(isRendererFile),
@@ -81,8 +78,9 @@ function isRendererFile(rel) {
 
 // 套用：舊檔備份到 backupDir，新檔抄進 appRoot。回傳 backupDir。
 function apply(devRoot, appRoot, d, backupDir) {
+  if (d.held || held(devRoot)) throw Error('開發資料夾已暫停更新');
   fs.mkdirSync(backupDir, { recursive: true });
-  const manifest = { time: new Date().toISOString(), changed: d.changed, removed: d.removed, existed: [] };
+  const manifest = { time: new Date().toISOString(), sig: d.sig, changed: d.changed, removed: d.removed, existed: [] };
   for (const rel of [...d.changed, ...d.removed]) {
     const cur = path.join(appRoot, rel);
     if (fs.existsSync(cur)) {
@@ -98,7 +96,7 @@ function apply(devRoot, appRoot, d, backupDir) {
       const to = path.join(appRoot, rel);
       fs.mkdirSync(path.dirname(to), { recursive: true });
       const tmp = to + '.updating';
-      fs.copyFileSync(path.join(devRoot, rel), tmp);
+      fs.writeFileSync(tmp, d.files.get(rel));
       fs.renameSync(tmp, to);
     }
     for (const rel of d.removed) fs.rmSync(path.join(appRoot, rel), { force: true });
@@ -110,7 +108,7 @@ function apply(devRoot, appRoot, d, backupDir) {
 }
 
 // 退回備份：新增的檔案刪掉，原本有的抄回去
-function rollback(appRoot, backupDir) {
+function rollback(appRoot, backupDir, dataDir) {
   const manifest = JSON.parse(fs.readFileSync(path.join(backupDir, 'manifest.json'), 'utf8'));
   const existed = new Set(manifest.existed);
   for (const rel of [...manifest.changed, ...manifest.removed]) {
@@ -122,6 +120,13 @@ function rollback(appRoot, backupDir) {
       fs.rmSync(to, { force: true });
     }
   }
+  // 只有啟動或畫面載入失敗才記住這一版，手動還原不影響自動更新。
+  if (dataDir && manifest.sig) fs.writeFileSync(path.join(dataDir, 'update-failed.txt'), manifest.sig);
+}
+
+function failedVersion(dataDir, sig) {
+  const file = path.join(dataDir, 'update-failed.txt');
+  return fs.existsSync(file) && fs.readFileSync(file, 'utf8') === sig;
 }
 
 // 自動更新要跑和 npm test 相同的全部測試檔。讀不到 package.json 時改跑 test/ 下所有 .test.js。
@@ -142,7 +147,7 @@ function testFiles(devRoot) {
 // 在開發資料夾跑測試；用目前這個 Electron 當 node
 function runTests(devRoot, execPath = process.execPath, timeoutMs = 5 * 60 * 1000) {
   return new Promise((resolve) => {
-    if (!fs.existsSync(path.join(devRoot, 'test', 'core.test.js'))) return resolve({ ok: true, output: '（沒有測試）' });
+    if (!fs.existsSync(path.join(devRoot, 'test', 'core.test.js'))) return resolve({ ok: false, output: '找不到 test/core.test.js' });
     let out = '';
     let tests;
     try { tests = testFiles(devRoot); } catch (e) { return resolve({ ok: false, output: e.message }); }
@@ -209,7 +214,7 @@ function checkMarkerOnBoot(dataDir, appRoot, maxBoots = 2) {
   m.boots = (m.boots || 0) + 1;
   if (m.boots > maxBoots) {
     try {
-      rollback(appRoot, m.backupDir);
+      rollback(appRoot, m.backupDir, dataDir);
     } catch {}
     fs.rmSync(markerPath(dataDir), { force: true });
     writeNotice(dataDir, '新版本啟動失敗，已自動退回上一版');
@@ -244,6 +249,7 @@ function takeNotice(dataDir) {
 function blocker(projects) {
   for (const p of projects) {
     if (!p) continue;
+    if (p.chat?.busy) return '主對話還沒結束';
     const r = p.runner, parked = id => {
       if (r.waiting?.has(id)) return true;
       try { return p.cards.get(id).status === '等待額度'; } catch { return false; }
@@ -257,6 +263,6 @@ function blocker(projects) {
 }
 
 module.exports = { blocker, windowState, windowPlan, holdPath, held, testFiles,
-  listFiles, diff, isRendererFile, apply, rollback, runTests, guessDevRoot,
+  listFiles, diff, isRendererFile, apply, rollback, failedVersion, runTests, guessDevRoot,
   writeMarker, checkMarkerOnBoot, clearMarker, writeNotice, takeNotice, markerPath,
 };

@@ -213,8 +213,11 @@ const tracked = new WeakSet();
 let autoUploadTest = null;
 let flowListener = null, flowPush = null;
 
-function hasWork(p) {
-  return p.runner.running.size > 0 || p.runner.queue.length > 0 || !!p.runner.integration?.idle || !!p.flow?.active;
+function hasWork(p, forIdeas = false) {
+  const r = p.runner;
+  // 只有靈感清單可以略過等前置的卡，切換方案仍要保留整個佇列。
+  const queued = forIdeas ? r.queue.some(id => !r.waiting.get(id)?.startsWith('等待前置 ')) : r.queue.length > 0;
+  return !!p.chat?.busy || r.running.size > 0 || queued || !!r.integration?.idle || !!p.flow?.active;
 }
 
 function projectKey(dir) {
@@ -266,7 +269,7 @@ function trackQueue(p, restore) {
     const blocked = [];
     for (const card of p.snapshot().cards) {
       if ((saved.includes(card.id) || ['進行中', '等待額度'].includes(card.status)) && p.runner.blockedDispatch(card)) continue;
-      if (card.status === '待辦') pending.add(card.id);
+      if (card.status === '待辦' || card.status === '卡住') pending.add(card.id);
       if (card.status === '等待額度' && require('./core/cards').lastAttempt(card)?.handoff?.until) quotaWaits.push(card.id);
       if (card.status !== '進行中') continue;
       const attempts = p.cards.get(card.id).attempts || [];
@@ -550,9 +553,9 @@ function registerIpc() {
     if (!p || ideaBusy || playing) return;
     ideaBusy = true;
     try {
-      const r = ideas.tick(p, { busy: () => hasWork(p) || !!p.chat?.busy });
+      const r = ideas.tick(p, { busy: () => hasWork(p, true) });
       for (const text of r.say || []) p.chat?.add('system', '系統', text);
-      if (r.prompt) p.chat?.send(r.prompt, { from: '靈感清單' }).catch(() => {});
+      if (r.prompt) p.chat?.send(r.prompt, { from: '靈感清單', ideaId: r.ideaId }).catch(() => {});
       if (r.say?.length) pushProject();
     } catch (e) {
       current?.chat?.add('system', '系統', '靈感清單錯誤：' + e.message);
@@ -567,7 +570,11 @@ function registerIpc() {
   handle('flow:confirm', flowCall((f, id) => { f.confirm(id); }));
   handle('flow:tick', flowCall((f, id) => { f.tick(id); }));
   handle('flow:back', flowCall((f, id, note) => { f.back(id, note); }));
-  handle('flow:cancel', flowCall((f, id) => { f.cancel(id); }));
+  handle('flow:cancel', async id => {
+    const p = need();
+    await p.flow.cancel(id);
+    return { snapshot: p.snapshot() };
+  });
   const library = require('./core/library');
   const plainFn = e => ({ name: e.name, params: e.params, file: e.file, desc: e.desc, ret: e.ret, words: e.words, usedBy: e.usedBy.length, open: e.open });
   handle('flow:library', query => {
@@ -900,9 +907,7 @@ function registerIpc() {
   handle('chat:edit', (id, text) => need().chat.edit(id, text, { dialog: true }));
   handle('chat:archive', () => {
     const chat = need().chat;
-    const job = chat.chain.then(() => chat.archive());
-    chat.chain = job.catch(() => {});
-    return job;
+    return chat.enqueue(() => chat.archive());
   });
   handle('chat:context', () => need().chat.contextStatus());
   handle('chat:model', () => {
@@ -1083,8 +1088,13 @@ function registerIpc() {
     return p === current ? p.snapshot() : null;
   });
   handle('card:stop', (id) => {
-    need().runner.stop(id);
-    return need().snapshot();
+    const p = need(), j = p.flow.owner(id);
+    if (j?.status === '進行中') {
+      p.flow.stop(j, '你停止了 ' + id + '，要怎麼繼續？', '說說看要怎麼改，或直接取消');
+      p.flow.store();
+    }
+    p.runner.stop(id);
+    return p.snapshot();
   });
   for (const action of ['cancel', 'restore']) handle('card:' + action, (id, note) => {
     need().runner[action](id, note);
@@ -1191,7 +1201,7 @@ function startAutoUpdate() {
   const dataDir = app.getPath('userData');
   const appRoot = app.getAppPath();
   let lastSig = '';
-  let tested = { sig: '', ok: false };
+  let tested = null;
   let warned = '';
   let busy = false;
   const warn = (sig, text) => {
@@ -1206,19 +1216,32 @@ function startAutoUpdate() {
     if (!devRoot || !fs.existsSync(devRoot)) return;
     busy = true;
     try {
+      const d = upd.diff(devRoot, appRoot);
+      if (d.held) {
+        lastSig = '';
+        tested = null;
+        return;
+      }
       const root = path.join(devRoot, backups.ROOT);
       maintain(() => backups.migrateLegacy(root, path.join(dataDir, 'update-backups')).forEach(notifyOnce));
       maintain(() => backups.archiveOld(root, s.keepUpdateBackups));
-      const d = upd.diff(devRoot, appRoot);
       if (!d.changed.length && !d.removed.length) return;
-      const sig = JSON.stringify([d.changed, d.removed, d.changed.map((r) => fs.statSync(path.join(devRoot, r)).mtimeMs)]);
+      const sig = d.sig;
+      if (upd.failedVersion(dataDir, sig)) return;
       if (sig !== lastSig) {
         lastSig = sig; // 等檔案穩定（下一輪沒再變）才處理，避免抄到寫一半的檔
         return;
       }
       if (d.needsRebuild) return warn(sig, '新版本改了相依套件，需要重新打包，自動更新先略過');
-      if (tested.sig !== sig) {
+      if (tested?.sig !== sig) {
         const t = await upd.runTests(devRoot);
+        // 測試期間可能又改了檔案或放了暫停檔，下一輪從頭確認。
+        const now = registry.settings();
+        if (now.autoUpdate === false || now.devSourceDir !== s.devSourceDir || upd.diff(devRoot, appRoot).sig !== sig) {
+          lastSig = '';
+          tested = null;
+          return;
+        }
         tested = { sig, ok: t.ok };
       }
       if (!tested.ok) return warn(sig, '偵測到新版本，但測試沒過，先不更新');
@@ -1236,7 +1259,7 @@ function startAutoUpdate() {
       if (d.rendererOnly) {
         updateState = { justUpdated: true, notice: null, resumeDir: current?.tree.dir || null };
         rendererGuard(() => {
-          upd.rollback(appRoot, backupDir);
+          upd.rollback(appRoot, backupDir, dataDir);
           updateState = { justUpdated: false, notice: '新畫面載入失敗，已自動退回上一版' };
           win.webContents.reload();
         });
@@ -1432,7 +1455,7 @@ function start({ boot } = {}) {
     if (boot && boot.marker) rendererGuard(() => {
       // 新版重開後畫面沒回報就緒：退回並再重開一次
       const upd = require('./core/update');
-      try { upd.rollback(app.getAppPath(), boot.marker.backupDir); } catch {}
+      try { upd.rollback(app.getAppPath(), boot.marker.backupDir, app.getPath('userData')); } catch {}
       upd.clearMarker(app.getPath('userData'));
       upd.writeNotice(app.getPath('userData'), '新版本畫面沒有正常開啟，已自動退回上一版');
       app.relaunch();

@@ -72,11 +72,21 @@ function describe(comment) {
   return { desc: text.join(' ').slice(0, 160), ret: ret.slice(0, 80) };
 }
 
+// 略過字串裡的註解符號。註解留空白和換行，才對得回原本的行號與縮排。
+function withoutComments(text, ext) {
+  const re = LUA.has(ext) ? /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*/g
+    : ext === '.py' ? /("""|''')[\s\S]*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/g
+    : /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+  return text.replace(re, s => /^(?:\/|--|#|"""|''')/.test(s) ? s.replace(/[^\n]/g, ' ') : s);
+}
+
 // 回傳 [{ name, params, desc, ret, open, line, body }]；open 表示別的檔案可以直接用
 function extract(text, file) {
   const ext = path.extname(file).toLowerCase();
   if (!CODE.has(ext)) return [];
   text = String(text).replace(/\r\n/g, '\n');
+  const original = text.split('\n');
+  text = withoutComments(text, ext);
   const lines = text.split('\n');
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
@@ -95,6 +105,7 @@ function extract(text, file) {
   // 類別範圍（只分辨方法屬於誰）
   const classes = [];
   if (JS.has(ext) || ext === '.py') for (const m of text.matchAll(/^([ \t]*)(?:export\s+(?:default\s+)?)?class\s+([\w$]+)/gm)) {
+    if (m[0].trimStart().startsWith('export')) exported.add(m[2]);
     const at = lineAt(m.index + m[1].length), ind = m[1].length;
     let end = at + 1;
     while (end < lines.length && (!lines[end].trim() || /^[ \t]*/.exec(lines[end])[0].length > ind)) end++;
@@ -131,9 +142,9 @@ function extract(text, file) {
       let stop = lineAt(end - 1) + 1;
       while (stop < lines.length && (!lines[stop].trim() || /^\s*/.exec(lines[stop])[0].length > ind.length)) stop++;
       const body = lines.slice(at, stop).join('\n');
-      let comment = commentAbove(lines, at);
+      let comment = commentAbove(original, at);
       if (!comment.length && ext === '.py') {
-        const doc = /^\s*[rRuU]?("""|''')([\s\S]*?)\1/.exec(lines.slice(lineAt(end - 1) + 1, stop).join('\n'));
+        const doc = /^\s*[rRuU]?("""|''')([\s\S]*?)\1/.exec(original.slice(lineAt(end - 1) + 1, stop).join('\n'));
         if (doc) comment = doc[2].split('\n').map(s => s.trim()).filter(Boolean).slice(0, 4);
       }
       const { desc, ret } = describe(comment);
@@ -453,17 +464,17 @@ function sync(tree) {
   const dir = tree.dir, old = read(dir), files = {}, added = [], removed = [];
   const listed = priv.load(dir);
   for (const node of tree.allFiles()) {
-    if (!isCode(node.name)) continue;
     const abs = tree.absPath(node), rel = String(tree.relOf(abs)).replace(/\\/g, '/');
+    if (!isCode(abs)) continue;
     if (!inScopeDir(dir, abs) || isSecret(abs) || priv.isPrivate(dir, abs, listed)) continue;
     let st;
     try { st = fs.statSync(abs); } catch { continue; }
     if (!st.isFile() || st.size > MAX_FILE) continue;
-    const stamp = st.size + ':' + Math.floor(st.mtimeMs), prev = old.files[rel];
+    const stamp = '2:' + st.size + ':' + Math.floor(st.mtimeMs), prev = old.files[rel];
     if (prev?.stamp === stamp) { files[rel] = prev; continue; }
     const text = fs.readFileSync(abs, 'utf8');
     if (text.includes('\0')) continue;
-    const fns = extract(text, node.name).map(f => {
+    const fns = extract(text, abs).map(f => {
       const tokens = print(f.body);
       return { name: f.name, params: f.params, desc: f.desc, ret: f.ret, open: f.open, line: f.line,
         size: tokens.length, sign: tokens.length <= 1200 ? shingles(tokens) : [] };

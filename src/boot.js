@@ -18,7 +18,7 @@ try {
   if (!boot.marker) throw e;
   // 新版本一載入就出錯：退回備份並重開
   try {
-    upd.rollback(appRoot, boot.marker.backupDir);
+    upd.rollback(appRoot, boot.marker.backupDir, dataDir);
   } catch {}
   upd.clearMarker(dataDir);
   upd.writeNotice(dataDir, `新版本啟動出錯，已自動退回上一版：${e.message}`);

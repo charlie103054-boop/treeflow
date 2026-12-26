@@ -85,17 +85,29 @@ function applyBlock(tree, y) {
   return idea;
 }
 
-function lastIntegration(dir) {
+function integrationResults(p, cards) {
+  const { tree, runner } = p;
+  // 沒設根驗收時，只看這批卡實際經過的分支。完全沒設就不必等紀錄。
+  if (runner?.integration && !tree.root.integration?.checks?.length) {
+    const results = new Map();
+    for (const c of cards) {
+      if (c.status === '已取消' || !tree.has(c.target)) continue;
+      for (let n = tree.get(c.target); n; n = tree.parentOf(n.id)) {
+        if (n.integration?.checks?.length && !results.has(n.id)) results.set(n.id, runner.integration.latest(n));
+      }
+    }
+    return [...results.values()];
+  }
   try {
-    const rows = JSON.parse(fs.readFileSync(path.join(dir, '.tree', 'integration.json'), 'utf8')).root || [];
-    return rows.at(-1) || null;
-  } catch { return null; }
+    const rows = JSON.parse(fs.readFileSync(path.join(tree.dir, '.tree', 'integration.json'), 'utf8')).root || [];
+    return [rows.at(-1)];
+  } catch { return [null]; }
 }
 
-// 卡住之後 AI 已經另開一張卡接手，這張就不算卡住。
+// 只等明確接手這次失敗的卡，等接手卡完成才收掉原卡。
 function replaced(card, cards) {
   const failedAt = Date.parse(require('./cards').lastAttempt(card)?.time);
-  return cards.some(c => c !== card && !['已取消', '卡住'].includes(c.status) && Date.parse(c.createdAt) >= failedAt);
+  return cards.some(c => c.replaces === card.id && !['已取消', '卡住'].includes(c.status) && Date.parse(c.createdAt) >= failedAt);
 }
 
 // 卡片最後一次的錯誤原文，讓使用者和方案 AI 都知道卡在哪裡。
@@ -125,12 +137,19 @@ function summaryText(ideas) {
   return out.join('\n') + '\n';
 }
 
+function writeSummary(tree, ideas) {
+  const text = summaryText(ideas);
+  const file = path.join(tree.dir, '.tree', '靈感清單總結.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return text;
+}
+
 // 每隔一段時間呼叫：看目前這項是不是做完或卡住，再接下一項。回傳要在對話顯示的訊息與要送給 AI 的提示。
 // p 需要 tree、cards；busy() 表示還有卡或整合在跑。
 function tick(p, { busy = () => false, now = Date.now() } = {}) {
   const tree = p.tree;
-  if (tree.root.ideasRunning !== true || tree.root.fullAuto !== true) return {};
-  const ideas = list(tree);
+  const ideas = tree.root.ideas || [];
   const out = { say: [] };
   // 「等你看圖」的項目：成品保留（卡完成）就算完成；卡住就改成等你決定；打回重改期間繼續等
   let waitChanged = false;
@@ -149,11 +168,18 @@ function tick(p, { busy = () => false, now = Date.now() } = {}) {
     }
   }
   if (waitChanged) tree.save();
+  if (tree.root.ideasRunning !== true || tree.root.fullAuto !== true) {
+    if (!waitChanged) return {};
+    writeSummary(tree, ideas);
+    return out;
+  }
   let idea = current(tree);
   if (idea) {
     const since = Date.parse(idea.startedAt);
     // 照流程跑的項目看功能工作的狀態，不看卡片
-    const jobs = p.flow?.enabled ? p.flow.data.jobs.filter(j => Date.parse(j.createdAt) >= since && j.status !== '已取消') : [];
+    // 舊版工作沒有 ideaId，才沿用建立時間判斷；新版的一般聊天會明記 null。
+    const jobs = p.flow?.enabled ? p.flow.data.jobs.filter(j => Date.parse(j.createdAt) >= since &&
+      (j.ideaId === undefined || j.ideaId === idea.id) && j.status !== '已取消') : [];
     if (jobs.length) {
       const ask = jobs.find(j => j.status === '等你決定');
       if (!ask && jobs.some(j => !['等你打勾', '完成'].includes(j.status))) return out.say.length ? out : {};
@@ -164,14 +190,17 @@ function tick(p, { busy = () => false, now = Date.now() } = {}) {
       tree.save();
       return out;
     }
-    const all = p.cards.all();
+    const all = p.cards.all().filter(c => !p.flow?.enabled || !p.flow.owner(c.id));
     const cards = all.filter(c => Date.parse(c.createdAt) >= since);
-    const stuck = cards.find(c => c.status === '卡住' && !replaced(c, cards));
-    const takenOver = stuck ? [] : cards.filter(c => c.status === '卡住');
-    const integ = lastIntegration(tree.dir);
+    const dead = cards.filter(c => p.runner?.queue?.includes(c.id)).flatMap(c => p.runner.dependencyWait(c).dead);
+    const failed = cards.filter(c => c.status === '卡住' && !p.runner?.queue?.includes(c.id));
+    const stuck = failed.find(c => !replaced(c, cards));
+    const takenOver = stuck ? [] : failed;
     // 回答後重新排入的項目：AI 看過後沒有再開卡，而先前的卡都結束、整合驗收也過了，就是做完了。
     const first = Date.parse(idea.firstStartedAt);
     const earlier = !cards.length && first < since ? all.filter(c => Date.parse(c.createdAt) >= first) : [];
+    const results = integrationResults(p, cards.length ? cards : earlier);
+    const passed = results.every(r => r?.ok && Date.parse(r.time) >= (cards.length ? since : first));
     // 成品等你看圖，其他卡都做完了：標「等你看圖」，先做下一項（不花 token、不逾時）
     const review = cards.find(c => c.status === '驗收中' && [...(c.attempts || [])].reverse().find(a => a.type === '執行')?.modelReview);
     if (!stuck && review && !busy() && cards.every(c => DONE.includes(c.status) || c.status === '驗收中')) {
@@ -179,25 +208,25 @@ function tick(p, { busy = () => false, now = Date.now() } = {}) {
       out.say.push('靈感清單：' + idea.id + ' 成品等你看圖，先做下一項。');
       tree.save();
       idea = null;
-    } else if (stuck) {
+    } else if (stuck || dead.length) {
       if (busy()) return out.say.length ? out : {}; // AI 可能正在想辦法接手，等它忙完再判斷
-      Object.assign(idea, { status: '等你決定', question: stuck.id + '「' + stuck.goal + '」卡住了，要怎麼處理？' + lastError(tree.dir, stuck.id), suggestion: '看一下卡片的執行紀錄，決定要退回重做或換方法', endedAt: new Date(now).toISOString() });
+      const question = stuck ? stuck.id + '「' + stuck.goal + '」卡住了，要怎麼處理？' + lastError(tree.dir, stuck.id)
+        : '前置卡 ' + dead.join('、') + '，要重做前置卡還是取消後面的卡？';
+      Object.assign(idea, { status: '等你決定', question, suggestion: '看一下卡片的執行紀錄，決定要退回重做或換方法', endedAt: new Date(now).toISOString() });
       out.say.push('靈感清單：' + idea.id + ' 卡住，先跳過，記成等你決定。');
     } else if (takenOver.length && !busy() && cards.every(c => DONE.includes(c.status) || takenOver.includes(c))) {
       // 接手的卡做完了：收掉舊卡，整合驗收才會開始跑。
       for (const c of takenOver) p.runner.cancel(c.id, '已由後來的卡接手完成');
       return out.say.length ? out : {};
-    } else if (cards.length && cards.every(c => DONE.includes(c.status)) && !busy() &&
-               integ && Date.parse(integ.time) >= since && integ.ok) {
+    } else if (cards.length && cards.every(c => DONE.includes(c.status)) && !busy() && passed) {
       Object.assign(idea, { status: '完成', cards: cards.filter(c => c.status === '完成').map(c => c.id + ' ' + c.goal), endedAt: new Date(now).toISOString() });
       out.say.push('靈感清單：' + idea.id + ' 完成（' + cards.length + ' 張卡）。');
     } else if (cards.length && cards.every(c => DONE.includes(c.status)) && !busy() &&
-               integ && Date.parse(integ.time) >= since && !integ.ok && !integ.repairId) {
+               results.some(r => r && Date.parse(r.time) >= since && !r.ok && !r.repairId)) {
       // 修正卡已開到上限，不會再有新卡，不能無聲等下去。
       Object.assign(idea, { status: '等你決定', question: '整合驗收修正多次仍沒通過，要怎麼處理？', suggestion: '看整合驗收的錯誤訊息，換方法重做', endedAt: new Date(now).toISOString() });
       out.say.push('靈感清單：' + idea.id + ' 整合驗收修正多次仍沒通過，先跳過，記成等你決定。');
-    } else if (earlier.length && now - since > 10000 && !busy() && earlier.every(c => DONE.includes(c.status)) &&
-               integ?.ok && Date.parse(integ.time) >= first) {
+    } else if (earlier.length && now - since > 10000 && !busy() && earlier.every(c => DONE.includes(c.status)) && passed) {
       Object.assign(idea, { status: '完成', cards: earlier.filter(c => c.status === '完成').map(c => c.id + ' ' + c.goal), endedAt: new Date(now).toISOString() });
       out.say.push('靈感清單：' + idea.id + ' 完成（先前的 ' + earlier.length + ' 張卡已做完）。');
     } else if (!cards.length && now - since > STALL_MS) {
@@ -216,15 +245,13 @@ function tick(p, { busy = () => false, now = Date.now() } = {}) {
     const index = ideas.indexOf(next) + 1;
     out.say.push('靈感清單：開始第 ' + index + ' 項 ' + next.id + '：' + next.text.split('\n')[0]);
     out.prompt = startPrompt(next, index, ideas.length, !!p.flow?.enabled);
+    out.ideaId = next.id;
     return out;
   }
   // 全部處理完：寫總結並停止
   delete tree.root.ideasRunning;
   tree.save();
-  const text = summaryText(ideas);
-  const file = path.join(tree.dir, '.tree', '靈感清單總結.md');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text);
+  const text = writeSummary(tree, ideas);
   out.say.push('靈感清單全部處理完，總結在 .tree/靈感清單總結.md：\n' + text);
   out.finished = true;
   return out;

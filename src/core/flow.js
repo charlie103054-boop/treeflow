@@ -60,6 +60,9 @@ function cleanGraph(g) {
   return { nodes, edges };
 }
 
+// 檢查和執行都先找標明的線，沒有就走沒標的線
+const exitFor = (outs, key) => outs.find(e => e.k === key) || (key !== 'fail' ? outs.find(e => !e.k) : null);
+
 // 這張圖能不能真的跑：回傳問題清單，空的就是可以
 function problems(g) {
   const by = new Map(g.nodes.map(n => [n.id, n])), out = [], one = (t, name) => {
@@ -68,20 +71,36 @@ function problems(g) {
   one('boss', '主管 AI'); one('feat', '功能 AI'); one('code', '寫代碼 AI');
   if (!g.nodes.some(n => n.t === 'ok')) out.push('最後要有「我打勾」');
   if (out.length) return out;
-  // 正向走（不走「沒過」）必須經過功能 AI、寫代碼 AI，走到打勾
-  const seen = new Set(), walk = id => { if (seen.has(id)) return; seen.add(id); for (const e of g.edges) if (e.a === id && e.k !== 'look' && e.k !== 'fail') walk(e.b); };
-  walk(g.nodes.find(n => n.t === 'boss').id);
-  for (const t of ['feat', 'code', 'ok']) { const n = g.nodes.find(x => x.t === t); if (!g.nodes.some(x => x.t === t && seen.has(x.id))) out.push('線沒有接到「' + n.n + '」'); }
-  const reach = (from, to) => { const s = new Set(), q = [from]; while (q.length) { const id = q.pop(); if (id === to) return true; if (s.has(id)) continue; s.add(id); for (const e of g.edges) if (e.a === id && e.k !== 'look' && e.k !== 'fail') q.push(e.b); } return false; };
-  const feat = g.nodes.find(n => n.t === 'feat').id, code = g.nodes.find(n => n.t === 'code').id;
-  if (!out.length && !reach(feat, code)) out.push('「功能 AI」要在「寫代碼 AI」前面');
-  for (const id of seen) {
-    const n = by.get(id);
-    if (n.t === 'ok' || n.t === 'lib') continue;
+  for (const n of g.nodes) {
+    const keys = g.edges.filter(e => e.a === n.id && e.k !== 'look').map(e => e.k || '');
+    if (new Set(keys).size !== keys.length) out.push('「' + n.n + '」同一種結果只能接一條線');
+  }
+  // 分岔後可能再會合，同一圖示要分開記錄這一路走過哪兩步。
+  const seen = new Set(), reached = new Set();
+  function walk(id, stage) {
+    const n = by.get(id), key = id + ':' + stage;
+    if (!n || seen.has(key)) return;
+    seen.add(key);
+    reached.add(n.t);
+    if (n.t === 'feat') stage = 1;
+    if (n.t === 'code') {
+      if (!stage) out.push('「功能 AI」要在「寫代碼 AI」前面');
+      stage = 2;
+    }
+    if (n.t === 'ok') {
+      if (stage !== 2) out.push('到「我打勾」前都要經過「功能 AI」和「寫代碼 AI」');
+      return;
+    }
     const outs = g.edges.filter(e => e.a === id && e.k !== 'look');
     const need = n.t === 'pick' ? ['yes', 'no'] : ['test', 'taste'].includes(n.t) ? ['pass'] : [''];
-    for (const k of need) if (!outs.some(e => e.k === k || !e.k)) out.push('「' + n.n + '」' + ({ yes: '「要」', no: '「不用」', pass: '「過了」' }[k] || '') + '後面還沒接線');
+    for (const k of need) {
+      const e = exitFor(outs, k);
+      if (e) walk(e.b, stage);
+      else out.push('「' + n.n + '」' + ({ yes: '「要」', no: '「不用」', pass: '「過了」' }[k] || '') + '後面還沒接線');
+    }
   }
+  walk(g.nodes.find(n => n.t === 'boss').id, 0);
+  for (const t of ['feat', 'code', 'ok']) if (!reached.has(t)) out.push('線沒有接到「' + g.nodes.find(n => n.t === t).n + '」');
   return [...new Set(out)];
 }
 
@@ -176,7 +195,7 @@ class Flow extends EventEmitter {
   }
 
   // 主管回覆裡的 ```功能 區塊：一筆一個功能
-  propose(body, { auto = false } = {}) {
+  propose(body, { auto = false, ideaId = null } = {}) {
     if (problems(this.graph()).length) throw Error('流程圖還沒接好：' + problems(this.graph()).join('、'));
     const y = YAML.parse(body), rows = Array.isArray(y) ? y : y?.功能 ? list(y.功能) : [y];
     const plan = rows.map(r => {
@@ -204,7 +223,7 @@ class Flow extends EventEmitter {
         this.data.features.push(p.f);
         p.fresh = true;
       }
-      const job = { id: this.next('J-', this.data.jobs), feature: p.f.id, fresh: !!p.fresh, goal: p.goal, criteria: p.criteria, kinds: p.kinds, status: '等你確認',
+      const job = { id: this.next('J-', this.data.jobs), feature: p.f.id, ideaId, fresh: !!p.fresh, goal: p.goal, criteria: p.criteria, kinds: p.kinds, status: '等你確認',
         at: null, steps: 0, tries: {}, cards: [], work: [], notes: [], log: [], createdAt: new Date().toISOString() };
       this.data.jobs.push(job);
       this.say(job, p.fresh ? '新功能「' + p.f.name + '」' : '交給原本管「' + p.f.name + '」的 AI，不另開新的');
@@ -220,6 +239,8 @@ class Flow extends EventEmitter {
   // ---------- 你能按的 ----------
   confirm(id) { const j = this.job(id); if (j.status !== '等你確認') throw Error('這件已經開始了'); this.begin(j); return j; }
   begin(j) {
+    const bad = problems(this.graph());
+    if (bad.length) throw Error('流程圖還沒接好：' + bad.join('、'));
     j.status = '進行中'; j.startedAt = new Date().toISOString();
     j.at = this.boss();
     this.go(j, '');
@@ -246,19 +267,29 @@ class Flow extends EventEmitter {
     this.store();
     this.kick();
   }
-  cancel(id) {
+  async cancel(id) {
     const j = this.job(id);
     if (['完成', '已取消'].includes(j.status)) throw Error('這件已經結束了');
     j.status = '已取消'; j.endedAt = new Date().toISOString(); j.ask = undefined;
     this.live.get(id)?.child?.kill?.();
-    for (const c of this.cardsOf(j)) {
-      try { if (this.runner.running.has(c.id) || this.runner.queue.includes(c.id)) this.runner.stop(c.id); else if (!['完成', '已取消'].includes(c.status)) this.runner.cancel(c.id, '流程工作已取消'); } catch {}
-    }
+    // 整批移出佇列才補位，免得停第一張時又派出下一張。
+    const r = this.runner, running = () => j.cards.some(id => r.running.has(id));
+    for (const id of j.cards) if (r.running.has(id) || r.queue.includes(id)) r.stop(id, false, { deferPump: true });
+    if (running()) await new Promise(resolve => {
+      const check = () => {
+        if (running()) return;
+        r.off('changed', check);
+        resolve();
+      };
+      r.on('changed', check);
+    });
+    for (const c of this.cardsOf(j)) if (!['完成', '已取消'].includes(c.status)) r.cancel(c.id, '流程工作已取消');
     this.clearEmpty(j);
     const f = this.feature(j.feature);
     if (f && !f.files.length && !this.data.jobs.some(x => x.feature === f.id && x.status !== '已取消')) this.data.features = this.data.features.filter(x => x !== f);
     this.say(j, '你取消了');
     this.store();
+    if (r.queue.length) r.pump();
   }
   // 收掉上一輪沒做完的卡，新的一輪重新開卡
   settle(j) {
@@ -286,10 +317,9 @@ class Flow extends EventEmitter {
   }
 
   // ---------- 照線走 ----------
-  // 每種結果先找標明的線，沒有就走沒標的線
   go(j, key) {
     const g = this.graph(), outs = g.edges.filter(e => e.a === j.at && e.k !== 'look');
-    const e = outs.find(x => x.k === key) || (key !== 'fail' ? outs.find(x => !x.k) : null);
+    const e = exitFor(outs, key);
     if (!e) return false;
     j.at = e.b;
     return true;
@@ -481,9 +511,10 @@ class Flow extends EventEmitter {
         return '';
       }
       wait = true;
-      moving ||= !['驗收中', '等待額度'].includes(c.status) && !c.decision;
+      const ready = c.dependsOn.every(d => this.cards.get(d).status === '完成');
+      moving ||= ready && !['驗收中', '等待額度'].includes(c.status) && !c.decision && !this.runner.waiting.has(c.id);
       // 前置卡都完成才派，免得等的那張先被擋下
-      if (c.status === '待辦' && !active && !c.decision && c.dependsOn.every(d => this.cards.get(d).status === '完成')) {
+      if (c.status === '待辦' && !active && !c.decision && ready) {
         try { this.runner.enqueue(c.id); } catch (e) { this.stop(j, c.id + ' 派不出去：' + e.message, '再試一次'); return ''; }
       }
     }
@@ -523,9 +554,14 @@ class Flow extends EventEmitter {
     if (!bad.length && integ) {
       const cards = this.cards.all();
       if (cards.some(c => c.integrationFailure && !['完成', '已取消', '卡住'].includes(c.status))) return null;
-      for (let n = this.tree.has(j.work[0]?.node) ? this.tree.parentOf(j.work[0].node) : null; n; n = this.tree.parentOf(n.id)) {
-        const last = integ.latest(n);
-        if (last && last.ok === false && Date.parse(last.time) >= since) bad.push({ file: null, why: '整合驗收：' + (last.checks || []).filter(c => !c.ok).map(c => c.cmd + ' ' + (c.output || '')).join('；') });
+      const checked = new Set();
+      for (const w of j.work) {
+        if (!this.tree.has(w.node)) continue;
+        for (let n = this.tree.parentOf(w.node); n && !checked.has(n.id); n = this.tree.parentOf(n.id)) {
+          checked.add(n.id);
+          const last = integ.latest(n);
+          if (last && last.ok === false && Date.parse(last.time) >= since) bad.push({ file: null, why: '整合驗收：' + (last.checks || []).filter(c => !c.ok).map(c => c.cmd + ' ' + (c.output || '')).join('；') });
+        }
       }
     }
     j.why = cut(bad.map(b => b.why).join('；'), 1200);
@@ -597,6 +633,8 @@ class Flow extends EventEmitter {
   }
 
   doOk(j) {
+    if (!j.work.length || j.work.some(w => !w.card || this.cards.get(w.card).status !== '完成'))
+      return this.stop(j, '流程還沒寫完代碼，不能打勾', '檢查流程圖的線');
     j.status = '等你打勾';
     j.shots = this.images(j).map(({ rel, label }) => ({ rel, label }));
     j.ask = j.taste?.result === '無法判斷' ? 'AI 沒辦法判斷好不好看、順不順手，請你自己試：' + j.taste.reason : '';
@@ -655,7 +693,7 @@ class Flow extends EventEmitter {
       if (added.length) this.runner.log(cardId, 'info', '函式庫新增 ' + added.map(k => k.split('#').at(-1)).slice(0, 12).join('、'));
       if (rows.length) for (const n of this.tree.allFiles()) {
         const abs = this.tree.absPath(n);
-        if (library.isCode(n.name) && (files.includes(abs) || dirs.some(d => under(abs, d)))) library.annotate(this.tree, this.tree.relOf(abs), rows);
+        if (library.isCode(abs) && (files.includes(abs) || dirs.some(d => under(abs, d)))) library.annotate(this.tree, this.tree.relOf(abs), rows);
       }
     } catch {} // 說明寫壞了不影響交件
   }

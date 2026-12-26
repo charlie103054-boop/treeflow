@@ -17,6 +17,7 @@ const KEYS = [
   ['goal', '目標'],
   ['details', '細節'],
   ['dependsOn', '前置'],
+  ['replaces', '接手'],
   ['parallel', '可並行'],
   ['decision', '待決定'],
   ['uses', '可用介面'],
@@ -104,6 +105,7 @@ function normalize(c) {
     goal: c.goal || '',
     details: c.details || '',
     dependsOn: [...new Set(list(c.dependsOn))],
+    ...(c.replaces && { replaces: String(c.replaces).trim() }),
     parallel: c.parallel === true,
     decision: String(c.decision ?? '').trim(),
     uses: list(c.uses),
@@ -230,6 +232,7 @@ class CardStore {
     let id = this.nextId();
     for (let i = 0; i < 1000; i++) {
       const card = validate(normalize({ ...fields, id, status: '待辦', attempts: [] }));
+      if (card.replaces && this.get(card.replaces).status !== '卡住') throw Error('只能接手卡住的卡');
       this.validateDependencies(card);
       this.prepareScope?.(card);
       try {

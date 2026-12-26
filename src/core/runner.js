@@ -126,7 +126,7 @@ const RULES = `你是一個「樹狀約束工作流」裡的 agent，正在執�
 
 function writesCode(tree, files, dirs) {
   const { isCode } = require('./library');
-  return files.length ? files.some(isCode) : !!dirs.length && tree.allFiles().some(f => isCode(f.name));
+  return files.length ? files.some(isCode) : !!dirs.length && tree.allFiles().some(f => isCode(tree.absPath(f)));
 }
 
 function failureKind(failure) {
@@ -669,9 +669,12 @@ class Runner extends EventEmitter {
       this.log(id, 'info', '自動等待 ' + choice.reason + (choice.until ? '，預計 ' + choice.until : '') + '，五分鐘後重查');
       pending.timer = setTimeout(() => {
         this.selections.delete(id);
+        this.waiting.delete(id);
         this.pump();
       }, 300000);
       pending.timer.unref();
+      this.waiting.set(id, '等待額度：' + choice.reason);
+      this.emit('changed');
     };
     this.selectAuto(card, writes).catch(e => ({ wait: true, reason: '無法查詢額度 ' + e.message }))
       .then(choice => {
@@ -680,6 +683,23 @@ class Runner extends EventEmitter {
         pending.choice = choice;
         this.pump();
       });
+  }
+
+  // 派工和靈感清單都要分清楚：還在等，或前置已經不會自己完成。
+  dependencyWait(card) {
+    const pendingIds = [], dead = [];
+    for (const previous of card.dependsOn || []) {
+      const active = this.running.has(previous) || this.queue.includes(previous);
+      let status;
+      try {
+        const prev = this.cards.get(previous);
+        status = prev.status;
+        if (status === '完成' || !active && takenOver(prev, card)) continue;
+      } catch { status = '無法讀取'; }
+      pendingIds.push(previous + '（' + status + '）');
+      if (!active && ['卡住', '已取消', '無法讀取'].includes(status)) dead.push(previous + (status === '卡住' ? ' 卡住了' : status === '已取消' ? ' 已經取消了' : ' 讀不到'));
+    }
+    return { pendingIds, dead };
   }
 
   pump() {
@@ -719,19 +739,7 @@ class Runner extends EventEmitter {
         this.log(id, 'info', '額度等待結束，重新排隊');
         this.emit('changed');
       }
-      const pendingIds = [], dead = [];
-      for (const previous of card.dependsOn || []) {
-        let status, handed = false;
-        try {
-          const prev = this.cards.get(previous);
-          status = prev.status;
-          handed = !this.running.has(previous) && !this.queue.includes(previous) && takenOver(prev, card);
-        } catch { status = '無法讀取'; }
-        if (status === '完成' || handed) continue;
-        pendingIds.push(previous + '（' + status + '）');
-        // 不會自己好的前置要講出來，不能無聲地一直等
-        if (['卡住', '已取消', '無法讀取'].includes(status) && !this.running.has(previous) && !this.queue.includes(previous)) dead.push(previous + (status === '卡住' ? ' 卡住了' : status === '已取消' ? ' 已經取消了' : ' 讀不到'));
-      }
+      const { pendingIds, dead } = this.dependencyWait(card);
       const reason = card.decision ? '等待決定：' + card.decision :
         pendingIds.length ? '等待前置 ' + pendingIds.join('、') : '';
       if (reason) {
@@ -744,6 +752,7 @@ class Runner extends EventEmitter {
         i++;
         continue;
       }
+      if (card.provider === '自動' && this.selections.get(id)?.timer) { i++; continue; }
       if (this.waiting.delete(id)) this.emit('changed');
       let writes;
       try {
@@ -794,7 +803,7 @@ class Runner extends EventEmitter {
     }
   }
 
-  stop(cardId, preserveWait = false) {
+  stop(cardId, preserveWait = false, { deferPump = false } = {}) {
     clearTimeout(this.selections.get(cardId)?.timer);
     this.selections.delete(cardId);
     this.waiting.delete(cardId);
@@ -804,7 +813,7 @@ class Runner extends EventEmitter {
       try { card = this.cards.get(cardId); } catch {} // 卡片暫時缺失時也要能移出佇列。
       if (!preserveWait && card?.status === '等待額度') this.cards.update(cardId, { status: '待辦' });
       this.emit('changed');
-      this.pump();
+      if (!deferPump) this.pump();
     }
     const r = this.running.get(cardId);
     if (r) {
@@ -2077,6 +2086,7 @@ class Runner extends EventEmitter {
     for (const c of this.cards.all()) {
       if (c.status !== '驗收中' || c.humanReview || this.running.has(c.id) || this.queue.includes(c.id)) continue;
       const last = lastAttempt(c);
+      if (last?.modelReview) continue; // 成品一定要等人看圖保留
       const checks = last?.checks || [];
       if (last?.type !== '執行' || !last.passed || !checks.some(s => s.startsWith('通過')) ||
           checks.some(s => s.startsWith('失敗') || s.startsWith('截圖驗收'))) continue;
