@@ -17,7 +17,7 @@ const names = [
   'card:create', 'card:quick', 'card:update', 'card:yaml', 'card:run', 'card:recheck', 'card:stop', 'card:cancel', 'card:restore', 'card:approve', 'card:reject', 'card:reassign', 'card:logs',
   'history:versions', 'history:changes', 'history:restore',
   'update:status',
-  'chat:context', 'chat:model', 'chat:setModel', 'usage:periods', 'github:status', 'github:connect', 'github:disconnect', 'github:enable', 'github:retry', 'github:check', 'github:install', 'github:preview', 'chat:rotate', 'chat:messages', 'chat:send', 'chat:edit', 'chat:archive', 'chat:setAutoDispatch',
+  'chat:context', 'chat:model', 'chat:setModel', 'usage:periods', 'github:status', 'github:connect', 'github:disconnect', 'github:enable', 'github:retry', 'github:check', 'github:install', 'github:preview', 'github:showFolder', 'chat:rotate', 'chat:messages', 'chat:send', 'chat:edit', 'chat:archive', 'chat:setAutoDispatch',
   'preview:list', 'preview:image',
   'agent:messages', 'agent:send', 'agent:memory', 'agent:status',
   'card:decide', 'skill:read', 'skill:save', 'skill:search', 'stats:summary',

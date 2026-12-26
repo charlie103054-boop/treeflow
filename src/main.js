@@ -1289,7 +1289,7 @@ function registerGithub(vault) {
   let found = null, installing = false;
   const status = () => {
     const s = pub.state();
-    return { repo: gh.REPO, connected: connected(), enabled: s.enabled !== false, waiting: s.queue.length, busy: !!pub.job, last: s.last || null,
+    return { repo: gh.REPO, connected: connected(), enabled: s.enabled !== false, waiting: s.queue.length, busy: !!pub.job, last: s.last || null, show: s.show || null,
       dev: !!devRoot(), build: gh.buildInfo(app.getAppPath()) };
   };
   handle('github:status', status);
@@ -1305,6 +1305,14 @@ function registerGithub(vault) {
   handle('github:disconnect', () => { key.clear(); return status(); });
   handle('github:enable', on => { pub.save({ enabled: on === true }); if (on === true) { queueLatest(devRoot()); pub.start(); } return status(); });
   handle('github:retry', async () => { await pub.start(); return status(); });
+  handle('github:showFolder', async () => {
+    const root = devRoot();
+    if (!root) throw Error('這台電腦沒有開發資料夾');
+    const dir = path.join(root, gh.SHOW_DIR);
+    fs.mkdirSync(dir, { recursive: true });
+    const err = await require('electron').shell.openPath(dir);
+    if (err) throw Error(err);
+  });
   handle('github:preview', () => {
     const root = devRoot();
     if (!root) throw Error('這台電腦沒有開發資料夾，不會上傳');
@@ -1341,6 +1349,13 @@ function registerGithub(vault) {
   if (app.isPackaged && !process.env.TREEFLOW_SMOKE) {
     setTimeout(() => pub.start().catch(() => {}), 60000);
     setInterval(() => pub.start().catch(() => {}), gh.RETRY);
+    // 展示資料夾：放進檔案就自動上傳
+    setInterval(async () => {
+      try {
+        const root = connected() && devRoot(), r = root && await pub.show(root);
+        if (r) send('toast', r.ok ? '展示已更新到 GitHub' + (r.skipped.length ? '，有 ' + r.skipped.length + ' 個檔案不是網頁檔，沒有放上去' : '') : '展示沒有上傳：' + r.error);
+      } catch {}
+    }, 10000);
   }
 }
 function lastBuild(devRoot) {

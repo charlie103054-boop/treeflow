@@ -37,6 +37,31 @@ function sourceFiles(appRoot, devRoot) {
   return { files, skipped };
 }
 
+// ---------- 展示資料夾：開發資料夾的「展示」對應 GitHub 的 demo/，只收網頁用的文字檔 ----------
+const SHOW_DIR = '展示', SHOW = 'demo/';
+const SHOW_OK = /\.(?:html|css|js|json|md|txt)$/i, SHOW_MAX = 5 * 1024 * 1024;
+function showFiles(devRoot) {
+  const files = new Map(), skipped = [];
+  const walk = (dir, rel) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, e.name), name = rel + e.name;
+      if (e.name.startsWith('.') || EXCLUDE.test(e.name) || !e.isDirectory() && !e.isFile()) skipped.push(name);
+      else if (e.isDirectory()) walk(file, name + '/');
+      else if (!SHOW_OK.test(e.name) || fs.statSync(file).size > SHOW_MAX) skipped.push(name);
+      else files.set(SHOW + name, fs.readFileSync(file));
+    }
+  };
+  const top = path.join(devRoot, SHOW_DIR);
+  if (fs.existsSync(top) && fs.lstatSync(top).isDirectory()) walk(top, '');
+  return { files, skipped };
+}
+// 檔名也要掃，方案名稱可能只出現在檔名裡
+function scanShow(files, me) {
+  const scan = scanner(me);
+  return [...files].flatMap(([rel, data]) => [...new Set([...scan(rel, data), ...scan(rel + '.txt', Buffer.from(rel)).map(x => x.replace('.txt（', '（'))])]);
+}
+const setHash = files => sha('sha1', [...files].map(([p, d]) => p + ' ' + gitSha(d)).sort().join('\n'));
+
 // ---------- 掃描 ----------
 const EMAIL = /[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g;
 const SAFE_EMAIL = /@(?:users\.noreply\.github\.com|(?:[\w-]+\.)*example\.(?:com|org|net))$/i;
@@ -150,7 +175,38 @@ function client({ token = '', fetch = globalThis.fetch, api = 'https://api.githu
     throw Object.assign(Error((say || 'GitHub 回應 ' + r.status) + (why ? '：' + why : '')), { status: r.status });
   }
   const json = async (...a) => (await call(...a)).json();
+  const readRef = async branch => {
+    const r = await call('GET', root + '/git/ref/heads/' + branch, { ok: [404, 409] });
+    return r.ok ? (await r.json()).object.sha : null;
+  };
+  const readTree = async head => {
+    const base = await json('GET', root + '/git/commits/' + head);
+    const t = await json('GET', root + '/git/trees/' + base.tree.sha + '?recursive=1');
+    if (t.truncated) throw Error('GitHub 專案的檔案太多，讀不完整，先不更新');
+    return t.tree.filter(x => x.type === 'blob');
+  };
+  // files 是這次負責的檔案，keep 是原樣留著的
+  const push = async ({ me, who, head, files, changed, keep, message }) => {
+    for (const p of changed) await call('POST', root + '/git/blobs', { body: { content: files.get(p).toString('base64'), encoding: 'base64' } });
+    const tree = await json('POST', root + '/git/trees', { body: { tree: [...keep.map(({ path, mode, sha }) => ({ path, mode: mode || '100644', type: 'blob', sha })),
+      ...[...files].map(([p, d]) => ({ path: p, mode: '100644', type: 'blob', sha: gitSha(d) }))] } });
+    const commit = (await json('POST', root + '/git/commits', { body: { message, tree: tree.sha, parents: [head], author: who, committer: who } })).sha;
+    await call('PATCH', root + '/git/refs/heads/' + me.branch, { body: { sha: commit, force: false } });
+    return commit;
+  };
+  const author = me => ({ name: me.login, email: me.id + '+' + me.login + '@users.noreply.github.com' });
   return {
+    // 只動 demo/，程式碼和版本都不碰
+    async publishShow(files) {
+      const me = await this.whoami(), head = await readRef(me.branch);
+      if (!head) throw Error('GitHub 專案還沒有第一版，等 TreeFlow 上傳過再放展示');
+      const blobs = await readTree(head), old = new Map(blobs.map(x => [x.path, x.sha]));
+      const changed = [...files].filter(([p, d]) => old.get(p) !== gitSha(d)).map(([p]) => p);
+      const removed = [...old.keys()].filter(p => p.startsWith(SHOW) && !files.has(p));
+      if (changed.length || removed.length)
+        await push({ me, who: author(me), head, files, changed, keep: blobs.filter(x => !x.path.startsWith(SHOW)), message: '更新展示' });
+      return { changed: changed.length, removed: removed.length };
+    },
     async whoami() {
       const r = await json('GET', root), u = await json('GET', api + '/user');
       if (r.full_name?.toLowerCase() !== repo.toLowerCase()) throw Error('連到的不是 TreeFlow 專案');
@@ -159,33 +215,24 @@ function client({ token = '', fetch = globalThis.fetch, api = 'https://api.githu
     },
     async publish({ files, tag, title, notes, assets }) {
       const me = await this.whoami();
-      const who = { name: me.login, email: me.id + '+' + me.login + '@users.noreply.github.com' };
+      const who = author(me);
       const releases = await json('GET', root + '/releases?per_page=100');
       let rel = releases.find(r => r.tag_name === tag);
       if (rel && !rel.draft) return { url: rel.html_url, already: true };
-      const readRef = async () => {
-        const r = await call('GET', root + '/git/ref/heads/' + me.branch, { ok: [404, 409] });
-        return r.ok ? (await r.json()).object.sha : null;
-      };
-      let head = await readRef();
+      let head = await readRef(me.branch);
       if (!head) { // 空專案要先有第一個檔案
         const first = files.get('README.md') ? 'README.md' : 'package.json';
         await call('PUT', root + '/contents/' + first, { body: { message: '第一版', content: files.get(first).toString('base64'), author: who, committer: who } });
-        head = await readRef();
+        head = await readRef(me.branch);
         if (!head) throw Error('GitHub 專案還沒準備好，稍後再試');
       }
-      const base = await json('GET', root + '/git/commits/' + head);
-      const old = new Map((await json('GET', root + '/git/trees/' + base.tree.sha + '?recursive=1')).tree.filter(x => x.type === 'blob').map(x => [x.path, x.sha]));
+      const blobs = await readTree(head), old = new Map(blobs.map(x => [x.path, x.sha]));
       const changed = [...files].filter(([p, d]) => old.get(p) !== gitSha(d)).map(([p]) => p);
-      const removed = [...old.keys()].filter(p => !files.has(p));
+      const removed = [...old.keys()].filter(p => !files.has(p) && !p.startsWith(SHOW)); // 展示由 publishShow 管
       const text = typeof notes === 'function' ? notes([...changed, ...removed]) : notes;
       let commit = head;
-      if (changed.length || removed.length) {
-        for (const p of changed) await call('POST', root + '/git/blobs', { body: { content: files.get(p).toString('base64'), encoding: 'base64' } });
-        const tree = await json('POST', root + '/git/trees', { body: { tree: [...files].map(([p, d]) => ({ path: p, mode: '100644', type: 'blob', sha: gitSha(d) })) } });
-        commit = (await json('POST', root + '/git/commits', { body: { message: title + '\n\n' + text, tree: tree.sha, parents: [head], author: who, committer: who } })).sha;
-        await call('PATCH', root + '/git/refs/heads/' + me.branch, { body: { sha: commit, force: false } });
-      }
+      if (changed.length || removed.length)
+        commit = await push({ me, who, head, files, changed, keep: blobs.filter(x => x.path.startsWith(SHOW)), message: title + '\n\n' + text });
       // 先開草稿，附件都到齊才公開成正式版本，別人不會抓到一半
       if (!rel) rel = await json('POST', root + '/releases', { body: { tag_name: tag, target_commitish: commit, name: title, body: text, draft: true, prerelease: true } });
       const up = String(rel.upload_url).replace(/\{.*$/, '');
@@ -303,6 +350,27 @@ class Publisher {
     this.job ||= this.run().finally(() => { this.job = null; });
     return this.job;
   }
+  // 定時呼叫：兩次看到一樣的內容才傳，避免檔案還在複製。同樣內容傳過或被擋下就不重來。
+  async show(devRoot, now = Date.now()) {
+    const s = this.state();
+    if (s.enabled === false || this.job || !this.token()) return null;
+    const { files, skipped } = showFiles(devRoot);
+    if (!files.size) { this.seen = ''; return null; } // 資料夾不見或清空時不動 GitHub，避免誤刪
+    const hash = setHash(files), stable = this.seen === hash;
+    this.seen = hash;
+    const last = s.show;
+    if (!stable || last?.hash === hash && (last.ok || last.blocked || now - Date.parse(last.at) < RETRY)) return null;
+    this.job = (async () => {
+      const row = { hash, count: files.size, skipped: skipped.slice(0, 20), at: new Date(now).toISOString() };
+      try {
+        const problems = scanShow(files, this.me());
+        if (problems.length) throw Object.assign(Error('發現不該公開的內容，沒有上傳：' + problems.slice(0, 5).join('、')), { blocked: true });
+        await this.client().publishShow(files);
+        return this.save({ show: { ...row, ok: true } }).show;
+      } catch (e) { return this.save({ show: { ...row, ok: false, error: e.message, blocked: !!e.blocked } }).show; }
+    })().finally(() => { this.job = null; });
+    return this.job;
+  }
   async run() {
     for (;;) {
       const s = this.state(), item = s.queue[0];
@@ -335,4 +403,4 @@ class Publisher {
   }
 }
 
-module.exports = { REPO, MANIFEST, RETRY, ALLOW, sourceFiles, scanner, scanFiles, scanZip, notesFor, firstSection, client, extractApp, buildInfo, canInstall, Publisher };
+module.exports = { REPO, MANIFEST, RETRY, ALLOW, SHOW_DIR, sourceFiles, showFiles, scanShow, scanner, scanFiles, scanZip, notesFor, firstSection, client, extractApp, buildInfo, canInstall, Publisher };

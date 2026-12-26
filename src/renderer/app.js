@@ -324,6 +324,8 @@ function githubPanel() {
       s.last && h('p', { class: 'muted' }, s.last.ok ? '最近上傳：' + s.last.tag + '（' + when(s.last.at) + '）' : '上傳沒有完成：' + s.last.error + (s.last.blocked ? '' : '。會自動再試')),
       s.waiting ? h('p', { class: 'muted' }, s.busy ? '正在上傳' : '等待上傳 ' + s.waiting + ' 個版本') : null,
       s.dev && s.connected && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.enabled, onchange: e => act('github:enable', e.target.checked) }), '每次更新成功後，自動上傳這一版（測試版）'),
+      s.dev && s.connected && h('p', {}, '把網頁放進「展示」資料夾，會自動放上 GitHub，所有人都看得到。'),
+      s.dev && s.show && h('p', { class: 'muted' }, s.show.ok ? '展示已更新（' + when(s.show.at) + '）' + (s.show.skipped.length ? '。沒放上去：' + s.show.skipped.join('、') : '') : '展示沒有上傳：' + s.show.error),
       s.dev && !s.connected && h('ol', {},
         h('li', {}, '用瀏覽器登入 GitHub，打開 github.com/settings/personal-access-tokens/new'),
         h('li', {}, 'Repository access 選 Only select repositories，只勾 treeflow'),
@@ -346,6 +348,7 @@ function githubPanel() {
           say(h('p', {}, r.problems.length ? '有 ' + r.problems.length + ' 個問題，不會上傳' : '沒有發現個人資料或金鑰'), ...r.problems.slice(0, 20).map(x => h('p', {}, x)),
             h('details', {}, h('summary', {}, '會上傳 ' + r.files.length + ' 個檔案，zip 內有 ' + r.zipEntries + ' 個檔案'), ...r.files.map(f => h('div', {}, f.name))));
         } }, '看會上傳什麼'),
+        s.dev && s.connected && h('button', { onclick: () => api('github:showFolder').catch(() => {}) }, '打開展示資料夾'),
         s.connected && h('button', { onclick: () => act('github:disconnect') }, '中斷連接')),
       out].filter(Boolean));
   }
