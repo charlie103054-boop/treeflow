@@ -592,6 +592,23 @@ function searchText(tree, queries) {
   }).join('\n');
 }
 
+// 每一個寫代碼的 AI 開工時都會讀到的規則。只有這一份，要改就改這裡。
+const rules = looks => [
+  '【搜索規則】這個方案所有函式都登記在函式庫。每次要寫新函式，照順序做：',
+  '1. 先查：用平常的話說它「做什麼」，例如「把文字存成檔案」，不要用猜的名字去查。',
+  '2. 有就直接用，不要重寫，也不要換個名字再包一層。',
+  '3. 差一點點：在原本的檔案裡、你可以改的話就擴充它；不能改就在回覆裡說明。',
+  '4. 真的沒有才寫新的，一個函式只做一件事。',
+  '要多查，就先不要改檔，只回覆這個區塊（一行一個問法，最多 5 行），系統會把結果給你，最多 ' + looks + ' 次：',
+  '```查函式庫\n把文字存成檔案\n```',
+  '【命名規則】別人要看得懂、查得到：',
+  '- 名字用「動詞＋對象」，看名字就知道做什麼：openSettings、saveText。不要用 handle、process、doStuff、temp、data2 這種。',
+  '- 同一件事用同一個動詞：打開 open、關上 close、拿 get、改 set、加 add、刪 remove、存 save、讀 load、開始 start、停止 stop。大小寫照這個檔案原本的寫法。',
+  '- 函式上面加一行中文註解，動詞開頭、15 字內，說它做什麼，例如「打開設定選單」。不要寫程式名字或檔名。',
+  '- 已經有的函式不要改名，除非任務卡要你改。',
+  '交件時附上這個區塊（只列這次新增或改過用途的函式）：',
+  '```函式\n- 名字: saveText\n  說明: 把文字存成檔案\n  別的說法: 寫入檔案、記錄下來、匯出\n  回傳: 成功或失敗\n```'].join('\n');
+
 // 太常見的名字，同名不算重複
 const COMMON = new Set('main init start stop run new create update get set load save open close render draw setup reset destroy tick step handle parse format test add remove toString clone'.split(' '));
 // 新函式跟庫裡已有的是不是同一個。sure：幾乎一樣，要退回；否則只是像，提醒而已。
@@ -615,4 +632,4 @@ function duplicates(tree, keys) {
   return out;
 }
 
-module.exports = { extract, sync, entries, annotate, rank, search, searchText, duplicates, features, isCode, line, SURE };
+module.exports = { rules, extract, sync, entries, annotate, rank, search, searchText, duplicates, features, isCode, line, SURE };

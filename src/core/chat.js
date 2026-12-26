@@ -128,6 +128,7 @@ class Chat extends EventEmitter {
       try {
         const e = a && typeof a === 'object' ? a : { cardId: a, kind: b, text: c };
         if (e.kind === 'done') this.handleDone(e.cardId || e.card || e.id);
+        if (e.kind === 'wait-dead') this.add('system', '系統', e.text, [e.cardId]);
       } catch {}
     };
     if (runner && typeof runner.on === 'function') runner.on('log', this.onLog);
@@ -984,6 +985,27 @@ class Chat extends EventEmitter {
     return best;
   }
 
+  // 建卡時就擋下做不完的卡：等一張不會自己好的卡，或要改範圍外的檔案
+  checkDoable(f, node) {
+    const card = cardsMod.normalize(f);
+    for (const id of card.dependsOn) {
+      let status;
+      try { status = this.cards.get(id).status; } catch { continue; } // 卡號不存在另外會擋
+      if (status === '卡住' || status === '已取消') throw Error('前置 ' + id + ' ' + (status === '卡住' ? '已經卡住' : '已取消') + '，不會自己完成，填它當前置會一直等。這張是要接手剩下的工作，就把它從前置拿掉');
+    }
+    const slash = s => String(s).replace(/\\/g, '/'), rel = n => slash(this.tree.relOf(this.tree.absPath(n)));
+    const mine = new Set((node.type === 'file' ? [node] : this.tree.subtreeFiles(node.id)).map(rel));
+    const given = [...card.read, ...card.ref].map(slash), all = this.tree.allFiles().map(rel);
+    for (const part of (card.goal + '\n' + card.details).split(/[。；;，,\n]/)) {
+      if (!/改|刪|移除|拿掉|加上|加入|新增|補上/.test(part) || /不[要用]?[改動刪]|不能|不可|不得|別[改動刪]|已[經改刪加]|參考/.test(part)) continue;
+      for (const m of part.matchAll(/[\w\u4e00-\u9fff.\-/\\]*[\w\-]\.[A-Za-z]\w{0,5}(?!\w)/g)) {
+        const name = slash(m[0]).replace(/^[\u4e00-\u9fff]+(?=[A-Za-z])/, ''), hit = all.filter(r => r === name || r.endsWith('/' + name));
+        if (hit.length !== 1 || mine.has(hit[0]) || given.some(g => hit[0] === g || hit[0].endsWith('/' + g))) continue;
+        throw Error('細節要改 ' + name + '，但它不在這張卡的範圍裡，派出去一定做不完。請另開一張給它的卡；只是要看，就放進「參考」');
+      }
+    }
+  }
+
   createCard(body, { target, failedDispatch } = {}) {
     const y = parseYaml(body);
     if (!y || typeof y !== 'object') throw new Error('任務卡內容不是有效的 YAML');
@@ -1070,6 +1092,7 @@ class Chat extends EventEmitter {
       delete f.checks;
     }
     if (f.checks?.length) f.checksReviewed = false;
+    this.checkDoable(f, node);
     const card = this.cards.create(f);
     if (card.specWarning) this.add('system', '系統', card.id + ' ' + card.specWarning);
     if ((this.settings.autoDispatch || this.tree.root?.fullAuto === true) && !card.decision) this.dispatch(card.id, failedDispatch);

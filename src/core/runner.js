@@ -10,7 +10,7 @@ const path = require('path');
 const { exec } = require('child_process');
 const { EventEmitter } = require('events');
 const { norm, nearestPath } = require('./tree');
-const { branchRef, lastAttempt } = require('./cards');
+const { branchRef, lastAttempt, takenOver } = require('./cards');
 const context = require('./context');
 const handoff = require('./handoff');
 const { decide, isWithin, inScopeDir, isSecret, allowedDir, blacklisted, lockMatcher, specLocked } = require('./guard');
@@ -123,6 +123,11 @@ const RULES = `你是一個「樹狀約束工作流」裡的 agent，正在執�
 - 「要提供的介面」必須照寫，函式名稱與參數不可自行更改；「可用介面」是別人提供的，直接使用，不要重寫。
 - 做完後用一兩句繁體中文說明你改了什麼。不要寫多餘的說明檔。
 - 最後一行必須寫「完成度：全部完成」或「完成度：未完成，缺少〈原因或檔案〉」。無法提供介面時必須明確回報未完成。`;
+
+function writesCode(tree, files, dirs) {
+  const { isCode } = require('./library');
+  return files.length ? files.some(isCode) : !!dirs.length && tree.allFiles().some(f => isCode(f.name));
+}
 
 function failureKind(failure) {
   const text = typeof failure === 'string' ? failure : failure.error || failure.output || failure.message || '';
@@ -714,11 +719,18 @@ class Runner extends EventEmitter {
         this.log(id, 'info', '額度等待結束，重新排隊');
         this.emit('changed');
       }
-      const pendingIds = [];
+      const pendingIds = [], dead = [];
       for (const previous of card.dependsOn || []) {
-        let status;
-        try { status = this.cards.get(previous).status; } catch { status = '無法讀取'; }
-        if (status !== '完成') pendingIds.push(previous + '（' + status + '）');
+        let status, handed = false;
+        try {
+          const prev = this.cards.get(previous);
+          status = prev.status;
+          handed = !this.running.has(previous) && !this.queue.includes(previous) && takenOver(prev, card);
+        } catch { status = '無法讀取'; }
+        if (status === '完成' || handed) continue;
+        pendingIds.push(previous + '（' + status + '）');
+        // 不會自己好的前置要講出來，不能無聲地一直等
+        if (['卡住', '已取消', '無法讀取'].includes(status) && !this.running.has(previous) && !this.queue.includes(previous)) dead.push(previous + (status === '卡住' ? ' 卡住了' : status === '已取消' ? ' 已經取消了' : ' 讀不到'));
       }
       const reason = card.decision ? '等待決定：' + card.decision :
         pendingIds.length ? '等待前置 ' + pendingIds.join('、') : '';
@@ -726,6 +738,7 @@ class Runner extends EventEmitter {
         if (this.waiting.get(id) !== reason) {
           this.waiting.set(id, reason);
           this.log(id, 'info', reason);
+          if (dead.length && !card.decision) this.log(id, 'wait-dead', id + '「' + card.goal + '」在等 ' + dead.join('、') + '，不會自己往下走。跟我說要重做前面那張，還是取消這張。');
           this.emit('changed');
         }
         i++;
@@ -888,6 +901,8 @@ class Runner extends EventEmitter {
     const { files: writeAbs, dirs: writeDirs, excludeDirs, excludeFiles } = slot.writes;
     // 流程派的卡：一個 AI 只看自己的檔和記憶，其他函式去函式庫查
     const inFlow = !!this.flow?.owner(cardId);
+    // 會寫代碼的卡都要讀搜索規則，不靠 AI 自己想起來
+    const coding = inFlow || !!this.flow && !this.modelCard(card, { write: writeAbs, writeDirs }) && writesCode(this.tree, writeAbs, writeDirs);
     const siblings = fileTarget && !inFlow ? this.tree.ownFiles(branch.id).map((f) => this.tree.absPath(f)) : [];
     const references = [...card.read.filter((e) => branchRef(e) !== null), ...card.ref, ...siblings];
     let catalog = this.catalog(writeAbs, references, readAbs);
@@ -1006,7 +1021,7 @@ class Runner extends EventEmitter {
         `你對這個檔案的記憶：\n${memoryText || '（目前沒有記憶）'}`,
         '最後的回覆請用「三個反引號記憶」圍欄區塊（語言標記是「記憶」）寫下值得記住的事，例如：\n' + FENCE + '記憶\n要記住的內容\n' + FENCE,
       ] : []),
-      ...(inFlow ? ['', this.flow.promptFor(cardId)] : []),
+      ...(coding ? ['', this.flow.promptFor(cardId)] : []),
       ...(renderOn ? ['', renderViews.instructions(renderState.limit, renderState.res)] : []),
       ...(refShots[0]?.part ? ['', '【你負責的部件】參考圖畫的是整體，你只負責其中這個部件：' + refShots[0].part + '。尺寸、位置、風格要和參考圖裡的整體一致，才能和其他部件拼起來。', '整體描述：' + refShots[0].whole] : []),
       ...(refShots.length ? ['', '【參考圖】建模前已依目標生成參考圖，請照著做，比例和細節以參考圖為準' + (provider === 'GPT' ? '（圖片已附在訊息中）' : provider === 'Claude' ? '（請先用 Read 打開每張圖）' : '') + '：',
@@ -1346,7 +1361,7 @@ class Runner extends EventEmitter {
           continue;
         }
       }
-      const found = inFlow && !slot.stopped && res.ok ? this.flow.lookup(cardId, lastReply) : null;
+      const found = coding && !slot.stopped && res.ok ? this.flow.lookup(cardId, lastReply) : null;
       if (found) {
         this.log(cardId, 'info', '查函式庫：' + context.clip(found, 600));
         const fresh = provider === 'Gemini' || provider === 'Antigravity' || (provider === 'GPT' && !enabled);
@@ -1503,6 +1518,7 @@ class Runner extends EventEmitter {
         lastChecks.push(r);
         this.log(cardId, r.ok ? 'check-ok' : 'check-fail', (r.ok ? '✅ ' : '❌ ') + r.cmd + (r.ok ? '' : '\n' + r.output));
       }
+      if (coding && !inFlow) this.flow.record(cardId, lastReply, writeAbs, writeDirs);
       for (const cmd of card.checks) {
         const r = roblox && /lune|roblox[:.]|x-api-key/i.test(cmd)
           ? { cmd, ok: false, output: '任務卡不可執行發版工具' }
@@ -1688,10 +1704,14 @@ class Runner extends EventEmitter {
       changed: changed.map((c) => `${c.action} ${c.name}`),
       checks: lastChecks.filter(r => !r.visual).map(r => `${r.ok ? '通過' : '失敗'}：${r.cmd}`).concat(visualChecks),
     };
-    if (inFlow) this.flow.finished(cardId);
+    if (coding) this.flow.finished(cardId);
     this.cards.update(cardId, { status, usage, attempts: [...fresh.attempts, ...transfers, attempt] });
     slot.retro = null;
     if (status === '完成') handoff.archive(this.tree.dir, cardId);
+    // 接手的卡做完了，把被接手的舊卡收掉
+    if (status === '完成') for (const previous of card.dependsOn) {
+      try { if (takenOver(this.cards.get(previous), card)) this.cancel(previous, '剩下的已由 ' + cardId + ' 接手完成'); } catch {}
+    }
     if (slot.stopped || waitingQuota) {
       if (!slot.stopped && checkpoint.until && !this.queue.includes(cardId)) {
         this.queue.push(cardId);

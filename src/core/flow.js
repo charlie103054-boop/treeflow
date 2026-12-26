@@ -608,21 +608,18 @@ class Flow extends EventEmitter {
   // ---------- 給執行器用：寫代碼 AI 的函式庫 ----------
   // 開工前先替它查好，提示裡只放最符合的幾個
   promptFor(cardId) {
-    const j = this.owner(cardId);
-    if (!j) return '';
     library.sync(this.tree);
+    const j = this.owner(cardId), found = first => '【先幫你查好的】\n' + library.searchText(this.tree, first) + '\n' + library.rules(MAX_LOOKS);
+    if (!j) { const c = this.cards.get(cardId); return found([c.goal, ...c.provides.map(g => g.replace(/^[^：:]*[：:]/, ''))].slice(0, 4)); }
     const w = j.work.find(x => x.card === cardId), f = this.feature(j.feature);
     if (w) w.before ||= library.entries(this.tree.dir).filter(e => e.file === w.file).map(e => e.key); // 開工前就有的函式
     const first = [w?.what.split(/[。\n]/)[0].slice(0, 60), ...(w?.gives || []).map(g => g.replace(/^[^：:]*[：:]/, '')).slice(0, 3)].filter(Boolean);
-    return ['【函式庫】這個方案所有函式都登記在裡面。寫新函式前先查，有就直接用，沒有才自己寫。',
-      '先幫你查好的：\n' + library.searchText(this.tree, first.length ? first : [f.name]),
-      '還要查別的，就先不要改檔，只回覆這個區塊（一行一個問法，用平常的話，最多 5 行），系統會把結果給你，最多 ' + MAX_LOOKS + ' 次：\n```查函式庫\n把文字存成檔案\n```',
-      '你寫的每個函式，上面加一行註解說明它做什麼。交件時附上這個區塊（只列這次新增或改過用途的函式），方便別人查到：\n```函式\n- 名字: saveText\n  說明: 把文字存成檔案\n  別的說法: 寫入檔案、記錄下來、匯出\n  回傳: 成功或失敗\n```'].join('\n');
+    return found(first.length ? first : [f.name]);
   }
   // 回覆裡有查詢就回答；沒有回傳 null
   lookup(cardId, reply) {
     const m = /```查函式庫[^\n]*\n([\s\S]*?)```/.exec(reply || '');
-    if (!m || !this.owner(cardId)) return null;
+    if (!m) return null;
     const n = (this.looks.get(cardId) || 0) + 1;
     this.looks.set(cardId, n);
     if (n > MAX_LOOKS) return n > MAX_LOOKS + 1 ? null : '查詢次數用完了。用已經查到的，或自己寫，請直接完成任務。';
@@ -639,8 +636,7 @@ class Flow extends EventEmitter {
     const before = new Set(w.before || []);
     library.sync(this.tree);
     try {
-      const rows = list(block(reply, '函式')).map(x => ({ name: String(x.名字 || '').replace(/\(.*$/, '').trim(), desc: x.說明, words: list(x.別的說法).join('、'), ret: x.回傳 }));
-      library.annotate(this.tree, w.file, rows);
+      library.annotate(this.tree, w.file, noted(reply));
     } catch {} // 說明寫壞了不影響登記，函式本身已經由程式登記
     const fresh = library.entries(this.tree.dir).filter(e => e.file === w.file && !before.has(e.key));
     const dup = library.duplicates(this.tree, fresh.map(e => e.key)).filter(d => d.sure && d.likeFile !== w.file);
@@ -650,6 +646,18 @@ class Flow extends EventEmitter {
     out.push({ cmd: '函式庫查重複', ok: !tell.length, output: tell.map(d => d.name + ' 跟函式庫裡的 ' + d.likeName + '（' + d.likeFile + '）幾乎一樣，請改用它，刪掉重複的。').join('\n') });
     if (fresh.length) this.runner.log(cardId, 'info', '函式庫新增 ' + fresh.map(e => e.name).join('、'));
     return out;
+  }
+  // 不是流程派的卡：只登記它寫好的說明，不多擋
+  record(cardId, reply, files, dirs) {
+    try {
+      const rows = noted(reply), under = (abs, d) => { const r = path.relative(d, abs); return r && !r.startsWith('..') && !path.isAbsolute(r); };
+      const { added } = library.sync(this.tree);
+      if (added.length) this.runner.log(cardId, 'info', '函式庫新增 ' + added.map(k => k.split('#').at(-1)).slice(0, 12).join('、'));
+      if (rows.length) for (const n of this.tree.allFiles()) {
+        const abs = this.tree.absPath(n);
+        if (library.isCode(n.name) && (files.includes(abs) || dirs.some(d => under(abs, d)))) library.annotate(this.tree, this.tree.relOf(abs), rows);
+      }
+    } catch {} // 說明寫壞了不影響交件
   }
   finished(cardId) { this.looks.delete(cardId); }
 
@@ -674,6 +682,9 @@ class Flow extends EventEmitter {
     } finally { this.enriching = false; }
   }
 }
+
+// 交件回覆裡的「函式」區塊
+const noted = reply => list(block(reply, '函式')).map(x => ({ name: String(x.名字 || '').replace(/\(.*$/, '').trim(), desc: x.說明, words: list(x.別的說法).join('、'), ret: x.回傳 }));
 
 // 語法檢查：不叫 AI。看不懂的檔案只確認有寫內容，照實說。
 async function syntax(abs) {

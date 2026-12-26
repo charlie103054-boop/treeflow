@@ -142,6 +142,15 @@ const CARD_RULES = `任務卡規範（程式會強制，不合就擋下）：
 
 const len = (t) => [...String(t)].length;
 
+// 卡住的卡做了一部分、剩下的交不出來，之後才開的卡就是來接手的：不用再等它
+function takenOver(stuck, card) {
+  if (stuck.status === '已取消') return /^剩下的已由 .+ 接手完成$/.test(stuck.attempts?.at(-1)?.note || '');
+  if (stuck.status !== '卡住') return false;
+  const last = [...(stuck.attempts || [])].reverse().find(a => a.type === '執行');
+  const reason = last?.runsDetail?.at(-1)?.reason || '';
+  return reason.startsWith('交付未完成') && !!last.changed?.length && Date.parse(card.createdAt) >= Date.parse(last.time);
+}
+
 // 回傳不合規範的原因（一句繁體中文），合規就回傳 null
 function ruleError(card) {
   const goal = card.goal.trim();
@@ -303,4 +312,4 @@ function confirmed(card) {
   return card.attempts?.findLast(a => ['人類通過', '執行'].includes(a?.type))?.type === '人類通過';
 }
 
-module.exports = { confirmed, lastAttempt, CardStore, validate, normalize, branchRef, ruleError, CARD_RULES, STATUSES, PROVIDERS };
+module.exports = { takenOver, confirmed, lastAttempt, CardStore, validate, normalize, branchRef, ruleError, CARD_RULES, STATUSES, PROVIDERS };
