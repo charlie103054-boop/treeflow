@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 const call = (name) => (...args) => ipcRenderer.invoke(name, ...args);
 
 const names = [
-  'private:set', 'plan:setStages', 'plan:setLock', 'plan:resolve', 'plan:setFullAuto', 'studio:sync', 'studio:playtest', 'studio:playtests', 'work:confirm', 'flow:save', 'flow:reset', 'flow:enable', 'flow:confirm', 'flow:tick', 'flow:back', 'flow:cancel', 'flow:library', 'ideas:add', 'ideas:remove', 'ideas:move', 'file:read', 'tree:refs', 'models:list', 'roblox:importModel', 'roblox:pickModels', 'ideas:answer', 'ideas:run',
+  'private:set', 'plan:setStages', 'plan:setLock', 'plan:resolve', 'plan:setFullAuto', 'studio:sync', 'studio:playtest', 'studio:playtests', 'work:confirm', 'flow:save', 'flow:reset', 'flow:enable', 'flow:confirm', 'flow:tick', 'flow:back', 'flow:cancel', 'flow:library', 'flow:libraryAll', 'ideas:add', 'ideas:remove', 'ideas:move', 'file:read', 'tree:refs', 'models:list', 'roblox:importModel', 'roblox:pickModels', 'ideas:answer', 'ideas:run',
   'tree:setIntegration', 'integration:run',
   'tree:setTools', 'secret:set', 'secret:clear', 'secret:status',
   'claudeToken:set', 'claudeToken:clear', 'claudeToken:status',
@@ -18,7 +18,7 @@ const names = [
   'history:versions', 'history:changes', 'history:restore',
   'update:status',
   'chat:context', 'chat:model', 'chat:setModel', 'usage:periods', 'github:status', 'github:connect', 'github:disconnect', 'github:enable', 'github:retry', 'github:check', 'github:install', 'github:preview', 'github:showFolder', 'chat:rotate', 'chat:messages', 'chat:send', 'chat:edit', 'chat:archive', 'chat:setAutoDispatch',
-  'preview:list', 'preview:image',
+  'preview:list', 'preview:image', 'preview:sound',
   'agent:messages', 'agent:send', 'agent:memory', 'agent:status',
   'card:decide', 'skill:read', 'skill:save', 'skill:search', 'stats:summary',
   'retro:list', 'retro:approve', 'retro:reject',

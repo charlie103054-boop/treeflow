@@ -10,7 +10,7 @@ const { SECRET, EXCLUDE, exeOwner } = require('./pack');
 
 const REPO = 'charlie103054-boop/treeflow';
 const MANIFEST = 'treeflow-update.json';
-const RETRY = 30 * 60 * 1000;
+const RETRY = 30 * 60 * 1000, SHOW_RETRY = 60 * 1000; // 展示很小，網路恢復後很快就能補傳
 const sha = (type, data) => crypto.createHash(type).update(data).digest('hex');
 const gitSha = data => crypto.createHash('sha1').update('blob ' + data.length + '\0').update(data).digest('hex');
 async function fileSha256(file) {
@@ -359,7 +359,7 @@ class Publisher {
     const hash = setHash(files), stable = this.seen === hash;
     this.seen = hash;
     const last = s.show;
-    if (!stable || last?.hash === hash && (last.ok || last.blocked || now - Date.parse(last.at) < RETRY)) return null;
+    if (!stable || last?.hash === hash && (last.ok || last.blocked || now - Date.parse(last.at) < SHOW_RETRY)) return null;
     this.job = (async () => {
       const row = { hash, count: files.size, skipped: skipped.slice(0, 20), at: new Date(now).toISOString() };
       try {

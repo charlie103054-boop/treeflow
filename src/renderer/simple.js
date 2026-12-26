@@ -471,7 +471,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
  <header>
   <button class="ib" id="oL" data-t="L" aria-label="打開左欄"><svg class="ic g" viewBox="0 0 24 24"><path d="M4 6h5M13 6h7M4 12h9M17 12h3M4 18h3M11 18h6"/></svg></button>
   <div style="flex:1;padding-left:8px"><h1 id="ti"></h1><p id="say" role="status"></p></div>
-  <button class="ib" id="oF" aria-label="打開流程" title="流程"><svg class="ic g" viewBox="0 0 24 24"><path d="M5 7h5c4 0 3 10 8 10M10 7h8"/><circle cx="5" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="17" r="2.6" fill="currentColor" stroke="none"/></svg></button>
+  <button class="ib" id="oF" aria-label="回到流程" title="回到流程"><svg class="ic g" viewBox="0 0 24 24"><path d="M5 7h5c4 0 3 10 8 10M10 7h8"/><circle cx="5" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="17" r="2.6" fill="currentColor" stroke="none"/></svg></button>
   <button class="ib" id="oR" data-t="R" aria-label="打開靈感清單"><svg class="ic g" viewBox="0 0 24 24"><circle cx="13.5" cy="9" r="6"/><circle cx="7.5" cy="19" r="2.4" fill="currentColor" stroke="none"/></svg></button>
  </header>
  <div id="filter" hidden></div><div id="log" role="log"></div>
@@ -494,6 +494,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
 </div>
 <section id="P" aria-label="開發過程" inert><header><h2 id="ph"></h2><button class="ib" id="px" aria-label="關閉"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div id="grid"></div></section>
 <section id="F" aria-label="流程" inert></section>
+<section id="N" aria-label="流程分頁" inert></section>
+<div id="pmenu" role="menu" hidden></div>
 <section id="T" aria-label="樹狀圖" inert>
  <div id="G"><h2 id="tt"></h2><div id="W"></div>
   <div id="zoom"><button class="ib z" data-z=".8" aria-label="縮小"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button class="ib z" data-z="1.25" aria-label="放大"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="ib" data-z="0" aria-label="看整棵樹"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div>
@@ -1035,7 +1037,16 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     const seen = window.TFPreview?.latest?.(c.id, start);
     const check = lines.findLast(l => /驗收|測試|試玩/.test(l.text));
     if (seen && !(check && Date.parse(check.time) > seen.time)) return seen.kind === 'image' ? seen : { ...seen, lines: seen.lines.slice(-count) };
-    return { kind: 'log', lines: lines.slice(-Math.min(count, 12)).map(l => ({ t: '', line: plain(l.text).trim().split(/\r?\n/).at(-1).slice(0, 160) })) };
+    return { kind: 'log', testing: !!check, lines: lines.slice(-Math.min(count, 12)).map(l => ({ t: '', line: plain(l.text).trim().split(/\r?\n/).at(-1).slice(0, 160) })) };
+  }
+  function drawView(body, view) {
+    if (view.kind === 'image') return body.replaceChildren(view.src ? h('img', { src: view.src, alt: '' }) : h('p', {}, '圖片載入中'));
+    if (!view.lines.length) return body.replaceChildren(h('p', {}, '正在準備'));
+    body.replaceChildren(...view.lines.map(x => {
+      const row = h('div', { class: x.t === '+' ? 'add' : x.t === '-' ? 'del' : '' });
+      if (view.kind !== 'log' && window.TFPreview?.highlight) window.TFPreview.highlight(row, x.line || ' '); else row.textContent = x.line || ' ';
+      return row;
+    }));
   }
   function makeWin(c, big) {
     const el = button([h('span', { class: 'wh' }, h('span', { class: 'sea-dot work' }), h('b', {}, c.id + ' ' + c.goal), h('span', { class: 'num' }, '')),
@@ -1061,13 +1072,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if (el.key !== key) {
       el.key = key;
       body.className = 'wb ' + view.kind;
-      if (view.kind === 'image') body.replaceChildren(view.src ? h('img', { src: view.src, alt: '' }) : h('p', {}, '圖片載入中'));
-      else if (!view.lines.length) body.replaceChildren(h('p', {}, '正在準備'));
-      else body.replaceChildren(...view.lines.map(x => {
-        const row = h('div', { class: x.t === '+' ? 'add' : x.t === '-' ? 'del' : '' });
-        if (view.kind !== 'log' && window.TFPreview?.highlight) window.TFPreview.highlight(row, x.line || ' '); else row.textContent = x.line || ' ';
-        return row;
-      }));
+      drawView(body, view);
     }
     if (big) {
       const now = view.file || (work ? '' : label);
@@ -1148,11 +1153,55 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if (on) { if (jobId) window.TFFlowMap.focus(jobId); }
     else focusInput();
   }
+  // 每件要你處理的事放在它所屬的圖示：反問和要不要開始在主管 AI，卡住的在卡住那一步，其他都在「我打勾」
+  function askNode(a) {
+    const g = project().flow?.graph.nodes || [], first = t => (g.find(n => n.t === t) || g.find(n => n.t === 'boss') || g.find(n => n.t === 'talk'))?.id; // 圖示被拿掉時回到對話，那裡什麼都看得到
+    if (a.key === 'q' || a.key.startsWith('idea-') || a.key.startsWith('login-')) return first('boss');
+    const j = a.key.startsWith('job-') && project().flow.jobs.find(x => 'job-' + x.id === a.key);
+    return j ? j.at || first('boss') : first('ok');
+  }
+  let menuOpen = false;
+  function planMenu(on) {
+    const m = $('pmenu');
+    menuOpen = on;
+    m.hidden = !on;
+    page.querySelector('.m-plan')?.setAttribute('aria-expanded', String(on));
+    if (!on) return;
+    const item = (text, fn, attrs = {}) => button(text, () => { planMenu(false); fn(); }, '', { role: 'menuitem', ...attrs });
+    const draw = rows => m.replaceChildren(...rows.map(p => item(p.name + (p.exists === false ? '（找不到資料夾）' : ''), () => { if (p.dir !== loadedFor) ctx.openProject(p.dir); }, { 'aria-current': String(p.dir === loadedFor), disabled: p.exists === false })),
+      h('hr', {}), item('樹狀圖', () => { openFlow(false); openTree(true); }), item('設定', () => ctx.openSettings()));
+    draw(plans.length ? plans : [{ name: project().root.name, dir: loadedFor }]);
+    m.querySelector('button')?.focus({ preventScroll: true });
+    loadPlans().then(() => { if (menuOpen && page && !m.contains(document.activeElement)) draw(plans); else if (menuOpen && page) { draw(plans); m.querySelector('[aria-current=true]')?.focus({ preventScroll: true }); } });
+  }
+  // 「Claude sonnet」拆成家和模型，畫成圓圈
+  const aiPair = c => { const [p, ...rest] = aiName(c).split(' '); return providers.includes(p) ? pretty([p, rest.join(' ')]) : ['', '自動']; };
+  const pretty = ([p, m]) => [p, m && prettyModel(p, m) || m || ''];
   function bindFlow() {
-    if (!window.TFFlowMap) return;
-    window.TFFlowMap.mount($('F'), { toast: ctx.toast, confirm: ctx.confirmBox, close: () => openFlow(false),
-      openCard: id => { openFlow(false); detail(id); },
-      call: async (...args) => { const r = await ctx.api(...args); if (r?.snapshot) acceptSnapshot(r.snapshot); return r; } });
+    if (!window.TFFlowMap || !window.TFPages) return;
+    const pages = window.TFPages, call = async (...args) => { const r = await ctx.api(...args); if (r?.snapshot) acceptSnapshot(r.snapshot); return r; };
+    const openPage = (n, el) => {
+      if (['talk', 'boss'].includes(n.t)) return openFlow(false);
+      planMenu(false);
+      $('F').inert = true;
+      pages.open(n, el);
+    };
+    let asks = [], asksAt = 0;
+    const waiting = () => { if (Date.now() - asksAt > 150) { asks = confirms(); asksAt = Date.now(); } return asks; };
+    pages.mount($('N'), { project, call, toast: ctx.toast, ai: aiPair, pretty, image: loadImage, openCard: detail, openShot: (rel, label) => openShot({ rel, label }),
+      target: c => { const n = treeIndex().byId.get(c.target); return n?.path || n?.name || c.id; },
+      testing: c => liveView(c, 1).testing === true, view: id => liveView(project().cards.find(c => c.id === id) || { id }, 60), draw: drawView,
+      lastLog: id => { const c = project().cards.find(x => x.id === id); return c ? plain(currentLogs(c).filter(l => !LOG_SKIP.test(l.text)).at(-1)?.text).split(/\r?\n/)[0].slice(0, 80) : ''; },
+      asks: n => confirms().filter(a => askNode(a) === n.id), askCard: a => confirmCard(a),
+      closed: () => { $('F').inert = !flowOpen; if (flowOpen) window.TFFlowMap.refresh(); } });
+    window.TFFlowMap.mount($('F'), { toast: ctx.toast, confirm: ctx.confirmBox, page: openPage, menu: () => planMenu(!menuOpen), openCard: detail, call,
+      // 流程自己的工作已經算在圖示上，這裡只補其他要你處理的事
+      todo: n => waiting().filter(a => !a.key.startsWith('job-') && askNode(a) === n.id).length,
+      busy: () => pages.features().filter(f => f.id === 'other').flatMap(f => f.w).filter(w => ['write', 'test'].includes(w.s)).length,
+      working: n => { const s = { code: 'write', file: 'write', test: 'test' }[n.t]; return !!s && pages.features().some(f => f.w.some(w => w.s === s)); },
+      rows: n => { const l = pages.alive(pages.features());
+        return n.t === 'feat' && l.length ? l.map(f => [f.name, pages.ring(f.s, f.ai)]) : n.t === 'code' && l.some(f => f.w.length) ? l.flatMap(f => f.w).filter(w => w.s !== 'done').map(w => [w.name, pages.ring(w.s, w.ai)]) : null; } });
+    page.addEventListener('pointerdown', e => { if (menuOpen && !e.target.closest('#pmenu,.m-plan')) planMenu(false); });
     $('oF').onclick = () => openFlow(true);
   }
 
@@ -1414,6 +1463,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   }
   function tick() {
     if (page && !document.hidden && !treeOpen && !flowOpen && performance.now() - liveBeat > 400) { liveBeat = performance.now(); live(); }
+    // 寫好開始驗收不會改快照，要自己看紀錄；程式碼也是一直在變
+    if (page && flowOpen && !document.hidden && performance.now() - liveBeat > 500) { liveBeat = performance.now(); window.TFPages.update(); if (!window.TFPages.on) window.TFFlowMap.refresh(true); }
     if (!page || liveOpen || flowOpen || document.hidden || treeOpen || ctx.state.sheet) return;
     const second = Math.floor(Date.now()/1000);
     if (page.second !== second) {
@@ -1762,13 +1813,15 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       return;
     }
     if (e.key === 'Escape') {
-      if (flowOpen) window.TFFlowMap.key(e);
+      if (menuOpen) { planMenu(false); page.querySelector('.m-plan')?.focus(); }
+      else if (window.TFPages?.on) window.TFPages.back();
+      else if (flowOpen) window.TFFlowMap.key(e);
       else if (liveOpen) openLive(false);
       else if (!$('mp').hidden) at.length || settingDef ? modelBack() : modelPop(false, true);
       else if (treeOpen) { if (inspecting) closeInspect(); else openTree(false); }
       else if (small()) { const k = opened('L') ? 'L' : 'R'; side(k,false,true); }
     }
-    else if (flowOpen) return window.TFFlowMap.key(e);
+    else if (flowOpen) return window.TFPages?.on || menuOpen ? false : window.TFFlowMap.key(e);
     if (flowOpen) return;
     if (e.ctrlKey && e.shiftKey && /^Digit[0123]$/.test(e.code)) {
       e.preventDefault();
@@ -1792,7 +1845,10 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     refreshTimeline();
     refreshIdeas();
     refreshTree();
+    window.TFPages?.update();
+    window.TFFlowMap?.name(project().root.name);
     window.TFFlowMap?.update(project().flow);
+    window.TFFlowMap?.refresh(true);
     // 又用了 AI 才重算 token
     const calls = project().aiUsage?.total?.calls;
     if (usageKey !== calls) { usageKey = calls; loadUsage(); }
@@ -1801,6 +1857,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if (!page) return;
     if ($('plans').key) planScroll = $('plans').scrollTop;
     window.TFFlowMap?.unmount();
+    window.TFPages?.unmount();
+    menuOpen = false;
     window.TFSea.pause('flow',false);
     flowOpen = false;
     inputEl = previewEl = null;
@@ -1912,6 +1970,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if ($('plans').key) $('plans').scrollTop = planScroll;
       fitInput();
       update();
+      openFlow(true); // 點進方案先看到流程圖
       loadRefs();
       loadRelease();
       loadModel();

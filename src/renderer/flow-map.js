@@ -34,15 +34,15 @@ window.TFFlowMap = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   let root = null, io, flow = null, S = null, by = {}, box = {}, paths = [], sel = null, hist = [], V = { x: 0, y: 0, k: 1 };
-  let saveTimer = null, saving = 0, act = null, open = false, fitted = false, typed = null, query = '', found = null, asking = 0;
+  let saveTimer = null, saving = 0, act = null, open = false, fitted = false, typed = null, query = '', found = null, asking = 0, editing = false, seen = '';
   const pointers = new Map();
   const q = s => root.querySelector(s);
   const nodeEl = id => q(`.m-nd[data-id="${id}"]`);
 
   const SHELL = `<div class="m-g"><div class="m-w"><svg class="m-e"></svg><div class="m-l"></div><div class="m-n"></div></div></div>
-<header><div><h2>我的開發流程</h2><p class="m-say soft sm" role="status"></p></div><button type="button" class="ib m-close" aria-label="回到對話">${X}</button></header>
+<header><div><button type="button" class="m-plan" aria-haspopup="menu" aria-expanded="false"><span></span>${line('M7 10l5 5 5-5')}</button><p class="m-say soft sm" role="status"></p></div></header>
 <div class="m-pop" hidden></div><div class="m-pal" hidden></div>
-<div class="m-dock"><button type="button" class="m-btn m-add" aria-expanded="false">${PLUS}加圖示</button><button type="button" class="ib m-undo" aria-label="復原" title="復原">${line('M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3')}</button><button type="button" class="ib m-fit" aria-label="看整張" title="看整張">${line('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button type="button" class="ib m-reset" aria-label="回到原本的流程" title="回到原本的流程">${line('M4 5v5h5M4.5 10a8 8 0 1 1-.4 4')}</button></div>
+<div class="m-dock"><button type="button" class="m-btn m-edit">改流程</button><button type="button" class="m-btn m-add" aria-expanded="false">${PLUS}加圖示</button><button type="button" class="ib m-undo" aria-label="復原" title="復原">${line('M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3')}</button><button type="button" class="ib m-fit" aria-label="看整張" title="看整張">${line('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button type="button" class="ib m-reset" aria-label="回到原本的流程" title="回到原本的流程">${line('M4 5v5h5M4.5 10a8 8 0 1 1-.4 4')}</button><button type="button" class="m-btn m-done">完成</button></div>
 <aside class="m-d" aria-label="圖示設定" hidden></aside>`;
 
   // ---------- 現在誰走到哪 ----------
@@ -70,9 +70,9 @@ window.TFFlowMap = (() => {
     S.edges = S.edges.filter(e => by[e.a] && by[e.b]);
     const focus = document.activeElement?.closest?.('.m-nd')?.dataset.id;
     q('.m-n').innerHTML = S.nodes.map(n => {
-      const list = rows(n), jobs = here(n.id);
-      const extra = Math.max(0, list.length - 3), wait = jobs.filter(waits).length;
-      return `<div class="m-nd ${HUMAN.includes(n.t) ? 'hu ' : ''}${list.length ? 'gp ' : ''}${sel === n.id ? 'sel ' : ''}${mood(n.id)}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.n)}${wait ? '，有 ' + wait + ' 件等你' : ''}">${ic(n.t)}<b>${esc(n.n)}</b>` +
+      const list = io.rows(n) || rows(n), jobs = here(n.id);
+      const extra = Math.max(0, list.length - 3), wait = jobs.filter(waits).length + io.todo(n);
+      return `<div class="m-nd ${HUMAN.includes(n.t) ? 'hu ' : ''}${list.length ? 'gp ' : ''}${sel === n.id ? 'sel ' : ''}${mood(n.id) || (io.todo(n) ? 'ask' : io.working(n) ? 'act' : '')}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.n)}${wait ? '，有 ' + wait + ' 件等你' : ''}">${ic(n.t)}<b>${esc(n.n)}</b>` +
         (n.t === 'lib' ? `<small>${flow?.library ?? 0} 個函式</small>` : '') +
         (list.length ? `<div class="m-ms">${list.slice(0, 3).map(([t, i]) => `<div><span>${esc(t)}</span>${i}</div>`).join('')}${extra ? `<div class="more">還有 ${extra} 個</div>` : ''}</div>` : '') +
         (wait ? `<i class="m-dot">${wait}</i>` : '') +
@@ -82,8 +82,8 @@ window.TFFlowMap = (() => {
     for (const n of S.nodes) { const e = nodeEl(n.id); box[n.id] = { w: e.offsetWidth, h: e.offsetHeight }; place(n, e); }
     wires();
     q('.m-undo').disabled = !hist.length;
-    const bad = flow?.problems || [], todo = live().filter(waits).length, busy = live().length - todo;
-    q('.m-say').textContent = bad.length ? bad[0] : flow && !flow.on ? '現在沒有照這個流程跑，可以在設定打開。' : todo ? '有 ' + todo + ' 件等你' : busy ? '正在做 ' + busy + ' 件' : '拉圖示邊的圓點可以連線，點圖示或線可以改。';
+    const bad = flow?.problems || [], todo = live().filter(waits).length + S.nodes.reduce((s, n) => s + io.todo(n), 0), busy = live().filter(j => !waits(j)).length;
+    q('.m-say').textContent = bad.length ? bad[0] : flow && !flow.on ? '現在沒有照這個流程跑，可以在設定打開。' : todo ? '有 ' + todo + ' 件等你' : busy ? '正在做 ' + busy + ' 件' : editing ? '拉圖示邊的圓點可以連線，點圖示或線可以改。' : live().length || io.busy() ? '正在做 ' + (busy + io.busy()) + ' 件' : '點「我說訴求」開始。';
     q('.m-say').classList.toggle('warm', !!bad.length);
   }
   // 座標是一般大小圖示的左上角；內容多的圖示以同一個中心長大，線才會直
@@ -187,7 +187,7 @@ window.TFFlowMap = (() => {
       (n.t === 'feat' ? `<div class="m-f"><p>每個功能有自己的 AI 和記憶</p>${(flow?.features || []).map(f => `<div class="m-fn"><b>${esc(f.name)}</b><span>${f.files.length ? esc(f.files.map(base).join('、')) : '還沒有檔案'}</span></div>`).join('') || '<p>還沒有功能。跟主管 AI 說你想做什麼。</p>'}</div>` : '') +
       (n.t === 'code' ? `<div class="m-f"><p>一個檔案一個 AI，只看得到自己的檔、記憶檔和函式庫</p>${live().filter(j => j.status === '進行中').flatMap(j => j.work).map(w => `<div class="m-fn"><b>${esc(base(w.file))}</b><span>${esc(w.what.split('\n')[0])}</span>${w.card ? `<button type="button" class="go" data-a="card" data-v="${w.card}">看過程</button>` : ''}</div>`).join('')}</div>` : '') +
       (n.t === 'lib' ? `<div class="m-f"><p>用平常的話找函式</p><input type="search" data-f="q" aria-label="找函式" placeholder="例如：把東西存起來" value="${esc(query)}"><div class="m-found">${results()}</div></div>` : '') +
-      (n.t === 'pick' ? `<div class="m-f"><p>這些要品味測試，其他自動跳過</p>${chips('kind', KINDS, k => n.kinds.includes(k))}</div>` : '') +
+      (n.t === 'pick' ? `<div class="m-f"><p>這些要品味測試，其他自動跳過</p>${chips('kind', KINDS.filter(k => k !== '手感' && k !== '功能'), k => n.kinds.includes(k))}</div>` : '') +
       (WITH_AI.includes(n.t) ? `<div class="m-f"><p>用哪一家 AI</p>${chips('ai', n.t === 'code' ? ['自動', 'Claude', 'GPT'] : ['自動', 'Claude', 'GPT', '反重力'], a => (n.ai || '自動') === a)}</div>` : '') +
       (['test', 'taste'].includes(n.t) ? `<div class="m-f"><p>退回幾次還沒過，就停下來問我</p>${chips('retry', [1, 2, 3, 5], v => (n.retry || 3) === v)}</div>` : '') +
       '<button type="button" class="m-del" data-a="del">刪掉這個圖示</button>';
@@ -240,7 +240,7 @@ window.TFFlowMap = (() => {
     const n = { id, t, x, y, n: TYPE[t][0], d: TYPE[t][1] };
     if (WITH_AI.includes(t)) n.ai = '自動';
     if (['test', 'taste'].includes(t)) n.retry = 3;
-    if (t === 'pick') n.kinds = KINDS.slice(0, 6);
+    if (t === 'pick') n.kinds = KINDS.filter(k => k !== '手感' && k !== '功能');
     S.nodes.push(n); save(); shut(); pick(id);
   }
   const shut = () => { q('.m-pal').hidden = true; q('.m-add').setAttribute('aria-expanded', 'false'); };
@@ -276,6 +276,9 @@ window.TFFlowMap = (() => {
     by[sel][f] = e.target.value; save(); draw();
   }
   const under = e => { const p = world(e.clientX, e.clientY); return S.nodes.findLast(n => { const r = rect(n); return n !== act.n && p.x > r.l - 14 && p.x < r.r + 14 && p.y > r.t - 14 && p.y < r.b + 14; })?.id; };
+  // 平常點圖示是進分頁；按「改流程」才能拉線、搬動和刪除
+  function edit(on) { editing = on; root.classList.toggle('m-editing', on); shut(); pick(null); }
+  function enter(n) { if (editing) pick(n.id); else io.page(n, nodeEl(n.id)); }
   function bind() {
     const g = q('.m-g');
     // 瀏覽器自己的拖曳會打斷連線和移動
@@ -288,7 +291,7 @@ window.TFFlowMap = (() => {
       const nd = e.target.closest('.m-nd'), w = e.target.closest('[data-e]');
       act = { x: e.clientX, y: e.clientY, vx: V.x, vy: V.y, k: 'pan', n: nd && by[nd.dataset.id], e: w && Number(w.dataset.e) };
       if (e.target.closest('.m-p')) act.k = 'wire';
-      else if (act.n) Object.assign(act, { k: 'node', ox: act.n.x, oy: act.n.y, was: JSON.stringify(S) });
+      else if (act.n && editing) Object.assign(act, { k: 'node', ox: act.n.x, oy: act.n.y, was: JSON.stringify(S) });
     });
     g.addEventListener('pointermove', e => {
       if (!pointers.has(e.pointerId) || !act) return;
@@ -330,14 +333,17 @@ window.TFFlowMap = (() => {
       if (!a || a.k === 'pinch') return;
       if (a.k === 'wire') return a.moved && a.t ? link(a.n.id, a.t) : draw();
       if (a.moved) { if (a.k === 'node') { hist.push(a.was); save(); draw(); } return; }
-      if (e.type !== 'pointercancel') pick(a.n ? a.n.id : a.e ?? null);
+      if (e.type === 'pointercancel') return;
+      if (a.n) enter(a.n); else if (editing) pick(a.e ?? null);
     };
     g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
     g.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-clamp(e.deltaY, -120, 120) * .0014), e.clientX, e.clientY); }, { passive: false });
     q('.m-d').addEventListener('click', panelClick);
     q('.m-d').addEventListener('input', panelInput);
     q('.m-pop').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.k === undefined) return del(); mark(); S.edges[sel].k = b.dataset.k; save(); draw(); pop(); });
-    q('.m-close').onclick = () => io.close();
+    q('.m-plan').onclick = () => io.menu(q('.m-plan'));
+    q('.m-edit').onclick = () => edit(true);
+    q('.m-done').onclick = () => { edit(false); fit(true); };
     q('.m-undo').onclick = undo;
     q('.m-fit').onclick = () => fit(true);
     q('.m-reset').onclick = async () => {
@@ -370,19 +376,19 @@ window.TFFlowMap = (() => {
   // 回傳 true 表示這個按鍵由流程畫面處理了
   function key(e) {
     if (!open) return false;
-    if (e.key === 'Escape') { if (!q('.m-pal').hidden) shut(); else if (sel !== null) pick(null); else io.close(); return true; }
+    if (e.key === 'Escape') { if (!q('.m-pal').hidden) shut(); else if (sel !== null) pick(null); else if (editing) q('.m-done').click(); return true; }
     if (/INPUT|TEXTAREA/.test(e.target.tagName)) return true;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return true; }
-    if (e.key === 'Delete' || e.key === 'Backspace') { del(); return true; }
+    if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return true; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (editing) del(); return true; }
     const nd = e.target.closest?.('.m-nd'), w = e.target.closest?.('[data-e]');
-    if ((e.key === 'Enter' || e.key === ' ') && (nd || w)) { e.preventDefault(); pick(nd ? nd.dataset.id : Number(w.dataset.e)); return true; }
+    if ((e.key === 'Enter' || e.key === ' ') && (nd || w)) { e.preventDefault(); if (nd) enter(by[nd.dataset.id]); else if (editing) pick(Number(w.dataset.e)); return true; }
     const step = { ArrowLeft: [-14, 0], ArrowRight: [14, 0], ArrowUp: [0, -14], ArrowDown: [0, 14] }[e.key];
-    if (step && nd) { e.preventDefault(); mark(); const n = by[nd.dataset.id]; n.x += step[0]; n.y += step[1]; save(); draw(); }
+    if (step && nd && editing) { e.preventDefault(); mark(); const n = by[nd.dataset.id]; n.x += step[0]; n.y += step[1]; save(); draw(); }
     return true;
   }
 
-  return {
-    mount(el, tools) { root = el; io = tools; root.innerHTML = SHELL; S = flow = null; sel = null; hist = []; fitted = false; open = false; found = null; query = ''; bind(); },
+  return { ic,
+    mount(el, tools) { root = el; io = tools; root.innerHTML = SHELL; editing = false; root.classList.remove('m-editing'); S = flow = null; sel = null; hist = []; fitted = false; open = false; found = null; query = ''; bind(); },
     unmount() { clearTimeout(saveTimer); if (saveTimer) io.call('flow:save', S).catch(() => {}); saveTimer = null; root = null; open = false; pointers.clear(); act = null; },
     update(next) {
       if (!root || !next) return;
@@ -404,8 +410,18 @@ window.TFFlowMap = (() => {
       if (!fitted) { fitted = true; fit(); }
       search();
     },
-    // 對話裡點「看流程」直接打開那個功能所在的圖示
-    focus(jobId) { const j = live().find(x => x.id === jobId); if (j) pick(at(j)); },
+    // 對話裡點「看流程」直接打開那個功能所在的分頁
+    focus(jobId) { const j = live().find(x => x.id === jobId), n = j && by[at(j)]; if (n && !['talk', 'boss'].includes(n.t)) io.page(n, nodeEl(n.id)); },
+    edit(id) { edit(true); pick(id); nodeEl(id)?.focus({ preventScroll: true }); },
+    // 圓圈的狀態變了才重畫，免得轉圈一直從頭開始
+    refresh(quiet) {
+      if (!open || act || !S) return;
+      const now = JSON.stringify(S.nodes.map(n => [io.rows(n), io.todo(n), io.working(n)]));
+      if (now === seen && quiet) return;
+      seen = now;
+      if (!editing) draw();
+    },
+    name(t) { q('.m-plan span').textContent = t; },
     resize() { if (open) fit(); },
     key,
     get open() { return open; },

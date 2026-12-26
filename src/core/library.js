@@ -518,6 +518,22 @@ function entries(dir, data = read(dir)) {
   return out;
 }
 
+// 畫面用：照功能分組，不屬於任何功能的照樹上的分支。常用的排前面。
+function grouped(tree, features = []) {
+  const owner = new Map(), groups = new Map();
+  for (const f of features) for (const file of f.files) if (!owner.has(file)) owner.set(file, f.name);
+  for (const n of tree.allFiles()) {
+    const rel = String(tree.relOf(tree.absPath(n))).replace(/\\/g, '/');
+    if (!owner.has(rel)) owner.set(rel, tree.parentOf(n.id)?.name || '其他');
+  }
+  for (const e of entries(tree.dir)) {
+    const name = owner.get(e.file) || '其他';
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(e);
+  }
+  return [...groups].map(([name, rows]) => ({ name, rows: rows.sort((a, b) => b.usedBy.length - a.usedBy.length) })).sort((a, b) => b.rows.length - a.rows.length);
+}
+
 // AI 補充：一句說明、別的說法、回傳。只收真的存在的函式。
 function annotate(tree, file, list) {
   const data = read(tree.dir), rel = String(file).replace(/\\/g, '/');
@@ -643,4 +659,4 @@ function duplicates(tree, keys) {
   return out;
 }
 
-module.exports = { rules, extract, sync, entries, annotate, rank, search, searchText, duplicates, features, isCode, line, SURE };
+module.exports = { rules, extract, sync, grouped, entries, annotate, rank, search, searchText, duplicates, features, isCode, line, SURE };

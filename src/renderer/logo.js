@@ -9,6 +9,6 @@ window.TFLogo = (() => {
   };
   const title = p => p === 'Antigravity' ? 'Antigravity（反重力）' : p;
   // 沒有圖示的名稱照樣顯示文字；h 由呼叫的畫面傳入
-  return { title, logo: (h, p) => PATHS[p] ? h('span', { class: 'lg', role: 'img', title: title(p), 'aria-label': title(p),
+  return { title, path: p => PATHS[p] || '', logo: (h, p) => PATHS[p] ? h('span', { class: 'lg', role: 'img', title: title(p), 'aria-label': title(p),
     html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="' + PATHS[p] + '"/></svg>' }) : h('span', {}, p) };
 })();

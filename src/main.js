@@ -583,6 +583,12 @@ function registerIpc() {
     const all = library.entries(p.tree.dir), q = String(query || '').trim().slice(0, 200);
     return { total: all.length, rows: (q ? library.rank(all, q) : all.slice(-6).reverse()).map(plainFn) };
   });
+  // 函式庫分頁：照功能分組，沒有功能的照樹上的分支
+  handle('flow:libraryAll', () => {
+    const p = need();
+    library.sync(p.tree);
+    return library.grouped(p.tree, p.flow.data.features.map(f => ({ name: f.name, files: p.flow.filesOf(f) }))).map(g => ({ name: g.name, rows: g.rows.map(plainFn) }));
+  });
   // 卡片跑完由 changed 觸發；定時再看一次，等額度或重開後才接得上
   function flowTick() {
     for (const p of new Set([current, ...background])) if (p?.flow && !playing) {
@@ -887,6 +893,13 @@ function registerIpc() {
     const f = path.join(need().tree.dir, '.tree', 'previews', cardId + '.jsonl');
     if (!fs.existsSync(f)) return [];
     return parseLogs(fs.readFileSync(f, 'utf8'), cardId).slice(-200);
+  });
+  // 讀方案資料夾內的音效，畫面自己解碼播放
+  handle('preview:sound', (rel) => {
+    const dir = need().tree.dir, abs = path.resolve(dir, rel), r = path.relative(dir, abs);
+    if (r.startsWith('..') || path.isAbsolute(r) || !/\.(?:mp3|ogg|wav|flac)$/i.test(abs) || require('./core/private').isPrivate(dir, abs)) throw new Error('只能聽方案資料夾內的音效');
+    if (fs.statSync(abs).size > 20 * 1024 * 1024) throw new Error('音效檔太大');
+    return fs.readFileSync(abs).toString('base64');
   });
   // 讀方案資料夾內的圖片，轉成 data URL（畫面的 CSP 只允許 data: 圖片）
   handle('preview:image', (rel) => {
