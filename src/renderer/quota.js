@@ -2,7 +2,12 @@
 (function () {
   let h, api, time, timer, reload;
   let lastRows = [];
-  const providers = ['Claude', 'GPT'];
+  let providers = ['Claude', 'GPT'];
+  // 有一家可用時，本來就沒有的那家不列出來
+  function setHealth(rows) {
+    const auto = (rows || []).filter(a => a.auto);
+    providers = ['Claude', 'GPT'].filter(p => !auto.some(a => a.ready) || !auto.some(a => a.provider === p && !a.usable && !a.lost && a.status !== '滿載'));
+  }
   function init(ctx) {
     ({ h, api, time } = ctx);
   }
@@ -120,5 +125,5 @@
       refresh: () => reload?.(true) };
   }
 
-  window.TFQuota = { init, panel, settingsFields };
+  window.TFQuota = { init, setHealth, panel, settingsFields };
 })();

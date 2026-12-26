@@ -104,8 +104,9 @@ function rulesText(name, askMode = true, fullAuto = false) {
 }
 
 class Chat extends EventEmitter {
-  constructor({ tree, cards, runner, settings }) {
+  constructor({ tree, cards, runner, settings, flow }) {
     super();
+    this.flow = flow || null; // 照圖示跑的流程；沒有就是原本的派卡方式
     this.tree = tree;
     this.cards = cards;
     this.runner = runner;
@@ -497,8 +498,13 @@ class Chat extends EventEmitter {
         chatRead: true,
       })
     );
-    fs.writeFileSync(rulesFile, rulesText(this.projectName(), this.settings.askMode, this.tree.root?.fullAuto === true) + '\n' + priv.mask(this.tree.dir, designText(this.tree.dir)) + planPrompt(this.tree.root, true) + '\n' + priv.brief(this.tree.dir));
+    fs.writeFileSync(rulesFile, this.rules() + '\n' + priv.mask(this.tree.dir, designText(this.tree.dir)) + planPrompt(this.tree.root, true) + '\n' + priv.brief(this.tree.dir));
     return { settingsFile, scopeFile, rulesFile };
+  }
+
+  rules() {
+    if (this.flow?.enabled) return require('./flow').RULES(this.projectName(), this.flow.data.features, this.settings.askMode !== false && this.tree.root?.fullAuto !== true);
+    return rulesText(this.projectName(), this.settings.askMode, this.tree.root?.fullAuto === true);
   }
 
   invoke(options) { return runClaude(options); }
@@ -637,7 +643,7 @@ class Chat extends EventEmitter {
   isolatedInput(prompt, sealed = false) {
     const history = this.messages().filter(m => m.role !== 'system').slice(-10);
     const ideas = (this.tree.root?.ideas || []).slice(-20);
-    return [rulesText(this.projectName(), this.settings.askMode, this.tree.root?.fullAuto === true),
+    return [this.rules(),
       designText(this.tree.dir) + planPrompt(this.tree.root, true),
       priv.brief(this.tree.dir),
       ...(ideas.length ? ['【靈感清單】', ...ideas.map(i => i.id + '｜' + i.status + '｜' + context.clip(i.text.split('\n')[0], 80))] : []),
@@ -715,7 +721,8 @@ class Chat extends EventEmitter {
       try { return await this.askAI(first, prompt, true); }
       catch (e) { if (!isAuthError(String(e.message || e)) && !isMissing(e.message)) throw e; }
     }
-    const order = [first, ...['Claude', 'GPT'].filter(p => p !== first)];
+    // 確定沒有的那家不列入，不叫使用者去裝第二家
+    const order = [first, ...['Claude', 'GPT'].filter(p => p !== first && !anyAi.missing(p))];
     let held = null, last;
     for (const [i, provider] of order.entries()) {
       try {
@@ -741,6 +748,7 @@ class Chat extends EventEmitter {
           : context.clip(text, 200) + '，這一輪改用 ' + next + '。');
       }
     }
+    if (!held && anyAi.missing('Claude') && anyAi.missing('GPT')) throw Error('還沒有可用的 AI。裝好並登入 Claude Code 或 Codex 其中一個就能繼續，到「設定 → AI 登入」可以登入和重新檢查。');
     if (!held || !user) throw last;
     this.add('system', '系統', '可用的 AI 都到保留線了，這是你自己送的訊息，所以照送。自動工作會等額度重置。');
     return this.askAI(held, prompt, true);
@@ -772,7 +780,7 @@ class Chat extends EventEmitter {
     let errors = [].concat(reasons);
     for (let n = 0; errors.length && n < RETRIES; n++) {
       const text = `上一則有 ${errors.length} 個地方被擋下：\n${errors.map(e => '- ' + e).join('\n')}\n` +
-        '請照任務卡規範改寫，只重提被擋下的部分。送出前逐條核對：目標最多 30 字、完成條件最多 3 條且每條最多 25 字（指令放「驗收指令」，說明放「細節」）。';
+        (this.flow?.enabled ? '請照「功能」區塊的格式改寫，只重提被擋下的部分。' : '請照任務卡規範改寫，只重提被擋下的部分。送出前逐條核對：目標最多 30 字、完成條件最多 3 條且每條最多 25 字（指令放「驗收指令」，說明放「細節」）。');
       let reply;
       try {
         reply = await this.runWithFallback(this.header(text) + '\n【本輪訊息】\n' + text, own && this.picked().chosen);
@@ -853,10 +861,23 @@ class Chat extends EventEmitter {
       }
     });
 
+    // 流程開著：主管只提功能，由使用者確認後照圖示往下跑。靈感清單是使用者按了「依序做」，不再逐項確認。
+    if (this.flow?.enabled) shown = shown.replace(/```功能[^\n]*\n([\s\S]*?)```/g, (_all, body) => {
+      try {
+        const running = this.tree.root.ideasRunning === true && !!require('./ideas').current(this.tree);
+        const jobs = this.flow.propose(body, { auto: running });
+        return jobs.map(j => '〔' + (running ? '開始做' : '等你確認') + '：' + this.flow.feature(j.feature).name + '〕').join('\n');
+      } catch (e) {
+        errors.push(e.message);
+        return '〔功能沒有建立〕';
+      }
+    });
+
     // 同一回覆可能同時自動派工又明寫「派出」，失敗只記一次。
     const failedDispatch = new Set();
     shown = shown.replace(CARD_BLOCK, (_all, body) => {
       try {
+        if (this.flow?.enabled && !keep) throw Error('流程開著時不要自己開任務卡，請改用「功能」區塊，由功能 AI 拆');
         const id = this.createCard(body, { failedDispatch });
         cardIds.push(id);
         const c = this.cards.get(id);
@@ -1063,7 +1084,8 @@ class Chat extends EventEmitter {
     const name = this.projectName();
     const text = `${name}：${cardId} ${status === '卡住' ? '卡住了' : status}`;
     this.add('system', '系統', text, [cardId]);
-    if (this.settings.chatAutoReport !== false) {
+    // 流程派的卡由流程自己接下去，不用每張都叫主管說明
+    if (this.settings.chatAutoReport !== false && !this.flow?.owner(cardId)) {
       this.send(`（系統通知）${cardId} 結果：${status}，請用兩三句向使用者說明並提議下一步`, { from: '系統' }).catch(
         () => {}
       );

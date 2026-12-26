@@ -30,7 +30,8 @@ async function check(provider, force = false) {
   try { return line(await read(provider, force), settings()); } catch { return null; }
 }
 
-const failed = hit => ({ ok: false, quota: true, until: hit.until, error: hit.reason, result: null, events: [], usage: undefined });
+const back = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const failed = hit => ({ ok: false, quota: true, until: hit.until, error: hit.reason + '，' + back(hit.until) + ' 恢復', result: null, events: [], usage: undefined });
 
 // start(watch) 負責真正啟動。使用者自己送出的訊息可用 ignoreReserve，保留的額度本來就是留給使用者的。
 function guarded(provider, options, start) {

@@ -194,8 +194,42 @@ async function goHome() {
   state.selected = null;
   state.home = await api('home');
   render();
+  if (!healthAsked) checkAI();
 }
 
+// 第一次開啟：Claude 和 GPT 都不能用時，只列出要做的事；有一家可用就不顯示
+let healthAsked = false;
+const AI_STEPS = {
+  GPT: { key: 'codexCmd', title: 'GPT（Codex）', install: '先裝 Node.js，再打開 PowerShell 執行：npm i -g @openai/codex' },
+  Claude: { key: 'claudeCmd', title: 'Claude（Claude Code）', install: '打開 PowerShell 執行：irm https://claude.ai/install.ps1 | iex' },
+};
+async function checkAI(force) {
+  healthAsked = true;
+  const rows = await api('aiHealth:refresh').catch(() => null);
+  if (!Array.isArray(rows)) return;
+  state.aiHealth = rows;
+  window.TFQuota?.setHealth(rows);
+  if (state.view === 'home') {
+    // 重畫時留住正在輸入的方案名稱
+    const box = () => document.querySelector('.home-actions input'), old = box(), text = old?.value, focus = old && document.activeElement === old;
+    render();
+    if (box() && text) box().value = text;
+    if (focus) box()?.focus();
+  }
+  if (force) toast(rows.some(a => a.auto && a.ready) ? '可以開始了' : '還沒有可用的 AI');
+}
+function aiGuide(rows) {
+  const auto = (rows || []).filter(a => a.auto);
+  if (!auto.length || auto.some(a => a.ready || a.status === '滿載') || auto.every(a => a.status === '未確認')) return null;
+  return h('section', { class: 'quota ai-guide' },
+    h('strong', {}, '先準備一個 AI'), h('p', {}, 'GPT 和 Claude 選一個就能開始，不用兩個都裝。'),
+    Object.entries(AI_STEPS).map(([p, s]) => {
+      const a = auto.find(x => x.provider === p), none = a?.status === '未安裝';
+      return h('div', { class: 'row' }, h('b', {}, s.title), h('span', {}, none ? '還沒安裝。' + s.install : a?.needsLogin ? '已安裝，還沒登入' : '已安裝，狀態還不確定'),
+        none ? null : h('button', { class: 'small', onclick: () => api('localAI:login', s.key) }, '登入'));
+    }),
+    h('button', { class: 'primary', onclick: () => checkAI(true) }, '裝好了，重新檢查'));
+}
 function renderHome() {
   const { projects } = state.home;
   const nameInput = h('input', { placeholder: '新方案名稱，例如：小遊戲' });
@@ -219,7 +253,7 @@ function renderHome() {
         h('button', { class: 'primary', onclick: create }, '新增方案'),
         h('button', { onclick: async () => { const s = await api('project:import'); if (s) openSnapshot(s); } }, '匯入資料夾或開啟既有方案')
       ),
-      window.TFQuota?.panel(),
+      aiGuide(state.aiHealth) || window.TFQuota?.panel(),
       projects.length === 0
         ? h('div', { class: 'empty' }, '還沒有方案。輸入名稱後按「新增方案」，再選一個資料夾來放它。')
         : h(
@@ -436,7 +470,7 @@ async function openSettings(focusKey) {
       'div',
       { class: 'settings' },
       state.project && settingsGroup('這個方案', true,
-        fullAutoToggle(), window.TFChat?.controls(uiCtx()),
+        fullAutoToggle(), flowToggle(), window.TFChat?.controls(uiCtx()),
         h('div', { class: 'btns' }, h('button', { onclick: () => { closeModal(); rescanFolder(); } }, '重新掃描資料夾'))),
       state.project && settingsGroup('方案管理', true,
         h('div', { class: 'btns' }, h('button', { onclick: () => { closeModal(); goHome(); } }, '新增、匯入或移除方案'))),
@@ -881,6 +915,15 @@ function fullAutoToggle() {
   } });
   return h('label', { class: 'check full-auto' }, box, h('b', {}, '全自動開發'),
     h('span', { class: 'hint' }, '　一句靈感就自己拆卡、派工、驗收，並上傳 Roblox 測試版（不發布）。改方向、改鎖定規格、發布和難以復原的事仍會問你。'));
+}
+
+function flowToggle() {
+  const box = h('input', { type: 'checkbox', checked: state.project.flow?.on === true, onchange: async e => {
+    try { setSnapshot((await api('flow:enable', e.target.checked)).snapshot); }
+    catch { e.target.checked = !e.target.checked; }
+  } });
+  return h('label', { class: 'check' }, box, h('b', {}, '照流程圖跑'),
+    h('span', { class: 'hint' }, '　關掉就換回原本的做法。'));
 }
 
 function planPanel() {

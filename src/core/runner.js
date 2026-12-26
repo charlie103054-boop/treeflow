@@ -860,6 +860,13 @@ class Runner extends EventEmitter {
 
   async execute(cardId, slot, choice) {
     let card = this.cards.get(cardId);
+    // 指定 Claude 的舊卡，在沒有 Claude 的電腦上改由 GPT 做，留下紀錄
+    const stand = require('./any-ai').standIn(card.provider);
+    if (stand !== card.provider && !choice) {
+      card = this.cards.update(cardId, { ...this.assignment(stand),
+        attempts: [...card.attempts, { type: '換 AI', time: new Date().toISOString(), from: card.provider, to: stand }] });
+      this.log(cardId, 'info', '這台電腦沒有可用的 Claude，這張卡改由 ' + stand + ' 做');
+    }
     this.plan.checkCommands(card);
     if (card.decision) throw Error(`等你決定：${card.decision}`);
     if (card.status === '已取消') return;
@@ -879,7 +886,9 @@ class Runner extends EventEmitter {
     const locked = this.plan.locks.filter(file => !grants.includes(file));
     this.plan.restrict(slot.writes, readAbs, locked);
     const { files: writeAbs, dirs: writeDirs, excludeDirs, excludeFiles } = slot.writes;
-    const siblings = fileTarget ? this.tree.ownFiles(branch.id).map((f) => this.tree.absPath(f)) : [];
+    // 流程派的卡：一個 AI 只看自己的檔和記憶，其他函式去函式庫查
+    const inFlow = !!this.flow?.owner(cardId);
+    const siblings = fileTarget && !inFlow ? this.tree.ownFiles(branch.id).map((f) => this.tree.absPath(f)) : [];
     const references = [...card.read.filter((e) => branchRef(e) !== null), ...card.ref, ...siblings];
     let catalog = this.catalog(writeAbs, references, readAbs);
     let memoryText = '';
@@ -997,6 +1006,7 @@ class Runner extends EventEmitter {
         `你對這個檔案的記憶：\n${memoryText || '（目前沒有記憶）'}`,
         '最後的回覆請用「三個反引號記憶」圍欄區塊（語言標記是「記憶」）寫下值得記住的事，例如：\n' + FENCE + '記憶\n要記住的內容\n' + FENCE,
       ] : []),
+      ...(inFlow ? ['', this.flow.promptFor(cardId)] : []),
       ...(renderOn ? ['', renderViews.instructions(renderState.limit, renderState.res)] : []),
       ...(refShots[0]?.part ? ['', '【你負責的部件】參考圖畫的是整體，你只負責其中這個部件：' + refShots[0].part + '。尺寸、位置、風格要和參考圖裡的整體一致，才能和其他部件拼起來。', '整體描述：' + refShots[0].whole] : []),
       ...(refShots.length ? ['', '【參考圖】建模前已依目標生成參考圖，請照著做，比例和細節以參考圖為準' + (provider === 'GPT' ? '（圖片已附在訊息中）' : provider === 'Claude' ? '（請先用 Read 打開每張圖）' : '') + '：',
@@ -1336,6 +1346,16 @@ class Runner extends EventEmitter {
           continue;
         }
       }
+      const found = inFlow && !slot.stopped && res.ok ? this.flow.lookup(cardId, lastReply) : null;
+      if (found) {
+        this.log(cardId, 'info', '查函式庫：' + context.clip(found, 600));
+        const fresh = provider === 'Gemini' || provider === 'Antigravity' || (provider === 'GPT' && !enabled);
+        prompt = (fresh ? cardPrompt + '\n\n' : '') + found;
+        usedContext = context.turnEstimate(res, usedContext, prompt, lastReply);
+        runs--; stageRuns--; calls--;
+        runsDetail.pop();
+        continue;
+      }
       if (lastReply.includes('```規格變更請求')) {
         const errors = [];
         this.plan.parseReply(lastReply, cardId, errors);
@@ -1479,6 +1499,10 @@ class Runner extends EventEmitter {
           this.log(cardId, 'check-fail', e.message);
         }
       }
+      if (inFlow) for (const r of await this.flow.inspect(cardId, lastReply)) {
+        lastChecks.push(r);
+        this.log(cardId, r.ok ? 'check-ok' : 'check-fail', (r.ok ? '✅ ' : '❌ ') + r.cmd + (r.ok ? '' : '\n' + r.output));
+      }
       for (const cmd of card.checks) {
         const r = roblox && /lune|roblox[:.]|x-api-key/i.test(cmd)
           ? { cmd, ok: false, output: '任務卡不可執行發版工具' }
@@ -1621,14 +1645,15 @@ class Runner extends EventEmitter {
     const minutes = Math.round(((Date.now() - started) / 60000) * 10) / 10;
     const strict = supplied || card.provides?.length > 0 || card.humanReview || card.checks.length === 0 || this.settings.alwaysHumanReview;
     // 全自動開發：至少有一項程式檢查通過、沒有失敗，就不等人類驗收（整合驗收是下一道關）。
-    const autoDev = this.tree.root?.fullAuto === true && !manual && passed &&
+    // 流程派的卡也一樣，最後由使用者在整個功能做好時打勾。
+    const autoDev = (this.tree.root?.fullAuto === true || inFlow) && !manual && passed &&
       lastChecks.some(r => r.ok) && !lastChecks.some(r => !r.ok);
     // 成品模型（看過 .blend 渲染圖、不是部件卡）：要使用者看圖決定保留或打回才算完成
     const modelReview = passed && !manual && !slot.stopped && !waitingQuota && this.settings.modelReview !== false &&
       !!renderState.blendViewed && !/部件|零件|模組|module/i.test(card.goal || '');
     const needHuman = modelReview || (autoDev ? !!(card.humanReview || this.settings.alwaysHumanReview) : strict);
     if (modelReview) this.log(cardId, 'render', '🖼 等你看圖：成品渲染圖在「需要你確認」，按「保留」才算完成並匯入；不滿意按「打回」寫哪裡不好看', { images: renderState.lastImages || [] });
-    if (autoDev && strict && !needHuman && !modelReview) this.log(cardId, 'info', '全自動開發：程式檢查通過，自動完成驗收');
+    if (autoDev && strict && !needHuman && !modelReview) this.log(cardId, 'info', (inFlow ? '流程' : '全自動開發') + '：程式檢查通過，自動完成驗收');
     const status = slot.stopped ? '待辦' : waitingQuota ? '等待額度' : manual ? '驗收中' : passed ? (needHuman ? '驗收中' : '完成') : '卡住';
     const fresh = this.cards.get(cardId);
     const usage = {
@@ -1663,6 +1688,7 @@ class Runner extends EventEmitter {
       changed: changed.map((c) => `${c.action} ${c.name}`),
       checks: lastChecks.filter(r => !r.visual).map(r => `${r.ok ? '通過' : '失敗'}：${r.cmd}`).concat(visualChecks),
     };
+    if (inFlow) this.flow.finished(cardId);
     this.cards.update(cardId, { status, usage, attempts: [...fresh.attempts, ...transfers, attempt] });
     slot.retro = null;
     if (status === '完成') handoff.archive(this.tree.dir, cardId);

@@ -240,7 +240,23 @@ function takeNotice(dataDir) {
   }
 }
 
-module.exports = { windowState, windowPlan, holdPath, held, testFiles,
+// 有事擋住重開時回傳原因。只是在等前置、等決定、等額度的卡不算：排隊會存檔，重開後自動接回來。
+function blocker(projects) {
+  for (const p of projects) {
+    if (!p) continue;
+    const r = p.runner, parked = id => {
+      if (r.waiting?.has(id)) return true;
+      try { return p.cards.get(id).status === '等待額度'; } catch { return false; }
+    };
+    if (r.running.size) return '有任務卡正在做';
+    if (r.queue.some(id => !parked(id))) return '有任務卡正要開始';
+    if (r.integration?.idle) return '正在做整合驗收';
+    if (p.flow?.active) return '有功能正在做';
+  }
+  return '';
+}
+
+module.exports = { blocker, windowState, windowPlan, holdPath, held, testFiles,
   listFiles, diff, isRendererFile, apply, rollback, runTests, guessDevRoot,
   writeMarker, checkMarkerOnBoot, clearMarker, writeNotice, takeNotice, markerPath,
 };

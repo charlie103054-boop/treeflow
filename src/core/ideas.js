@@ -55,7 +55,12 @@ function setRunning(tree, on) {
   tree.save();
 }
 
-function startPrompt(idea, index, total) {
+function startPrompt(idea, index, total, flow = false) {
+  if (flow) return [`靈感清單第 ${index}/${total} 項（${idea.id}）：${idea.text}`,
+    '請用 ```功能 區塊把這一項變成功能（已經有同一個功能就寫「接續」）。使用者按了依序做，會直接開始，不用再確認。',
+    '這一項的功能都做好後，程式會自動接下一項，你不用等。',
+    '如果這一項會改變方向，或你無法決定，就不要輸出功能，改輸出：',
+    '```靈感\n狀態: 等你決定\n問題: 一句話的問題\n建議: 建議答案\n```'].join('\n');
   return [`靈感清單第 ${index}/${total} 項（${idea.id}）：${idea.text}`,
     '請照設計摘要做完這一項：先用 ```階段 設定階段，再拆卡（會自動派工）。',
     '這一項的卡全部完成、整合驗收通過後，程式會自動接下一項，你不用等。',
@@ -147,6 +152,18 @@ function tick(p, { busy = () => false, now = Date.now() } = {}) {
   let idea = current(tree);
   if (idea) {
     const since = Date.parse(idea.startedAt);
+    // 照流程跑的項目看功能工作的狀態，不看卡片
+    const jobs = p.flow?.enabled ? p.flow.data.jobs.filter(j => Date.parse(j.createdAt) >= since && j.status !== '已取消') : [];
+    if (jobs.length) {
+      const ask = jobs.find(j => j.status === '等你決定');
+      if (!ask && jobs.some(j => !['等你打勾', '完成'].includes(j.status))) return out.say.length ? out : {};
+      const names = jobs.map(j => p.flow.feature(j.feature)?.name || j.id);
+      Object.assign(idea, ask ? { status: '等你決定', question: '「' + (p.flow.feature(ask.feature)?.name || '') + '」：' + ask.ask, suggestion: '在對話裡那張卡回答就會繼續，這裡可以按「不做了」收掉' }
+        : { status: '完成', cards: names }, { endedAt: new Date(now).toISOString() });
+      out.say.push('靈感清單：' + idea.id + (ask ? ' 需要你決定，先做下一項。' : ' 做好了（' + names.join('、') + '），等你打勾。'));
+      tree.save();
+      return out;
+    }
     const all = p.cards.all();
     const cards = all.filter(c => Date.parse(c.createdAt) >= since);
     const stuck = cards.find(c => c.status === '卡住' && !replaced(c, cards));
@@ -198,7 +215,7 @@ function tick(p, { busy = () => false, now = Date.now() } = {}) {
     tree.save();
     const index = ideas.indexOf(next) + 1;
     out.say.push('靈感清單：開始第 ' + index + ' 項 ' + next.id + '：' + next.text.split('\n')[0]);
-    out.prompt = startPrompt(next, index, ideas.length);
+    out.prompt = startPrompt(next, index, ideas.length, !!p.flow?.enabled);
     return out;
   }
   // 全部處理完：寫總結並停止

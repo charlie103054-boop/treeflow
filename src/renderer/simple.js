@@ -267,6 +267,17 @@ window.TFSimple = (() => {
         hint: (c.criteria || []).slice(0, 3).join('；'), yes: '通過', onYes: () => ctx.api('card:approve', c.id).then(acceptSnapshot),
         no: '退回', reason: true, onNo: (why, provider) => reject(c.id, why, provider) });
     }
+    // 流程：等你確認才開始、做好等你打勾、做不下去等你決定
+    for (const j of p.flow?.jobs || []) {
+      const call = (name, ...rest) => ctx.api(name, j.id, ...rest).then(r => acceptSnapshot(r?.snapshot));
+      const redo = why => { if (why) return call('flow:back', why); ctx.toast('先在上面寫一句要怎麼改'); };
+      if (j.status === '等你確認') out.push({ key: 'job-' + j.id, kind: j.fresh ? '新功能，要開始做嗎？' : '改原本的功能，要開始做嗎？', title: j.name, hint: [j.goal, ...(j.criteria || []).map(c => '・' + c)].join('\n'),
+        yes: '開始做', onYes: () => call('flow:confirm'), no: '先不要', onNo: () => call('flow:cancel') });
+      if (j.status === '等你打勾') out.push({ key: 'job-' + j.id, kind: '做好了，看看可不可以', title: j.name, hint: j.ask, shots: j.shots,
+        answer: true, place: '哪裡要改（退回才要寫）', yes: '打勾', onYes: () => call('flow:tick'), no: '退回', onNo: redo });
+      if (j.status === '等你決定') out.push({ key: 'job-' + j.id, kind: '卡住了，要你決定', title: j.name, hint: j.ask,
+        answer: true, place: '要怎麼改', yes: '照這樣繼續', onYes: redo, no: '取消這個功能', onNo: () => call('flow:cancel') });
+    }
     for (const r of p.specRequests || []) if (!r.approved) out.push({ key: 'spec-' + r.id, kind: '要改鎖定規格', title: r.file, hint: r.cardId + '：' + r.reason,
       yes: '同意修改', onYes: () => ctx.api('plan:resolve', r.id, true).then(acceptSnapshot),
       no: '不要', onNo: () => ctx.api('plan:resolve', r.id, false).then(acceptSnapshot) });
@@ -281,7 +292,9 @@ window.TFSimple = (() => {
       yes: '去看看', onYes: openRelease,
       no: '這版先不發布', onNo: () => { localStorage.setItem('tf-skip-release:' + p.dir, String(release)); release = null; refreshTimeline(); } });
     // AI 沒登入或登入失效：提示重新登入（登入由你在跳出的視窗自己完成）
-    for (const a of state.aiHealth || []) if (a.needsLogin && a.auto) out.push({ key: 'login-' + a.provider, kind: '🔑 ' + a.provider + ' ' + a.status,
+    // 有一家可用就能工作：本來就沒登入的那家不提醒，用到一半壞掉的才提醒
+    const ready = (state.aiHealth || []).some(a => a.auto && a.ready);
+    for (const a of state.aiHealth || []) if (a.needsLogin && a.auto && (a.lost || !ready)) out.push({ key: 'login-' + a.provider, kind: '🔑 ' + a.provider + ' ' + a.status,
       title: '自動派工先改用其他可用的 AI；重新登入後會自動回到原本的偏好。', hint: '按「登入」會開一個登入視窗，帳號密碼由你自己在視窗裡輸入。',
       yes: '登入 ' + a.provider, onYes: () => ctx.api('localAI:login', a.key),
       no: '重新檢查', onNo: () => ctx.api('aiHealth:refresh').then(rows => { if (Array.isArray(rows)) state.aiHealth = rows; ctx.render(); }) });
@@ -458,6 +471,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
  <header>
   <button class="ib" id="oL" data-t="L" aria-label="打開左欄"><svg class="ic g" viewBox="0 0 24 24"><path d="M4 6h5M13 6h7M4 12h9M17 12h3M4 18h3M11 18h6"/></svg></button>
   <div style="flex:1;padding-left:8px"><h1 id="ti"></h1><p id="say" role="status"></p></div>
+  <button class="ib" id="oF" aria-label="打開流程" title="流程"><svg class="ic g" viewBox="0 0 24 24"><path d="M5 7h5c4 0 3 10 8 10M10 7h8"/><circle cx="5" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="17" r="2.6" fill="currentColor" stroke="none"/></svg></button>
   <button class="ib" id="oR" data-t="R" aria-label="打開靈感清單"><svg class="ic g" viewBox="0 0 24 24"><circle cx="13.5" cy="9" r="6"/><circle cx="7.5" cy="19" r="2.4" fill="currentColor" stroke="none"/></svg></button>
  </header>
  <div id="filter" hidden></div><div id="log" role="log"></div>
@@ -479,6 +493,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
 <div id="scrim"></div>
 </div>
 <section id="P" aria-label="開發過程" inert><header><h2 id="ph"></h2><button class="ib" id="px" aria-label="關閉"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div id="grid"></div></section>
+<section id="F" aria-label="流程" inert></section>
 <section id="T" aria-label="樹狀圖" inert>
  <div id="G"><h2 id="tt"></h2><div id="W"></div>
   <div id="zoom"><button class="ib z" data-z=".8" aria-label="縮小"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button class="ib z" data-z="1.25" aria-label="放大"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="ib" data-z="0" aria-label="看整棵樹"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div>
@@ -866,6 +881,10 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       const title = [...String(text || rows[0]?.goal || '任務').split(/\r?\n/)[0]];
       add(messageKey(m, i), title.slice(0,24).join('') + (title.length > 24 ? '…' : ''), rows);
     });
+    for (const j of p.flow?.jobs || []) {
+      const rows = j.cards.filter(id => cards.has(id)).map(id => { const c = cards.get(id); cards.delete(id); return c; });
+      if (!['完成', '已取消'].includes(j.status)) add('job:' + j.id, j.name, rows);
+    }
     add('other', '其他任務', [...cards.values()].filter(c => !['完成','已取消'].includes(c.status)));
     return out;
   }
@@ -993,7 +1012,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   function confirmCard(q, c) {
     const gallery = (title, list) => list?.length ? h('div', {}, title, h('div', { class: 'sm-shots' }, list.map(thumb))) : null;
     const suggested = /(?:〔建議〕|建議[：:])\s*\S/.test(q.hint);
-    const input = q.answer ? h('input', { 'data-ask': q.key, placeholder: suggested ? '你的答案（可留空照 AI 建議）' : '你的答案' }) : null;
+    const input = q.answer ? h('input', { 'data-ask': q.key, placeholder: q.place || (suggested ? '你的答案（可留空照 AI 建議）' : '你的答案') }) : null;
     const run = fn => async e => {
       const b = e.currentTarget;
       b.disabled = true;
@@ -1113,6 +1132,28 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       setTimeout(() => { if (!liveOpen) { cells.forEach(el => el.remove()); cells.clear(); } }, 500);
       focusInput();
     }
+  }
+
+  // ---------- 流程畫面 ----------
+  let flowOpen = false;
+  function openFlow(on, jobId) {
+    if (!window.TFFlowMap || on === flowOpen) return;
+    if (small()) closeSides();
+    flowOpen = on;
+    page.classList.toggle('pflow', on);
+    $('F').inert = !on;
+    $('main').inert = $('orb').inert = on;
+    window.TFSea.pause('flow', on);
+    window.TFFlowMap.show(on);
+    if (on) { if (jobId) window.TFFlowMap.focus(jobId); }
+    else focusInput();
+  }
+  function bindFlow() {
+    if (!window.TFFlowMap) return;
+    window.TFFlowMap.mount($('F'), { toast: ctx.toast, confirm: ctx.confirmBox, close: () => openFlow(false),
+      openCard: id => { openFlow(false); detail(id); },
+      call: async (...args) => { const r = await ctx.api(...args); if (r?.snapshot) acceptSnapshot(r.snapshot); return r; } });
+    $('oF').onclick = () => openFlow(true);
   }
 
   // 只移動順序改變的節點，資料相同時連 focus、選字與原生 details 都留在原處。
@@ -1340,6 +1381,14 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       }
       if (group) entries.push(groupEntry(group, asks));
     });
+    // 流程裡正在做的功能：走到哪一站，底下是它派出去的卡
+    if (!filter) for (const j of p.flow?.jobs || []) if (j.status === '進行中') {
+      const node = p.flow.graph.nodes.find(n => n.id === j.at), last = j.log?.at(-1)?.text || '';
+      entries.push(['flow:' + j.id, [j.name, node?.n, last], () => h('div', { class: 'card work' }, h('div', { class: 'in fj' }, dot('work'),
+        h('p', {}, h('b', {}, j.name), h('span', { class: 'sm soft' }, '　' + (node?.n || '') + (last ? '：' + last : ''))), button('看流程', () => openFlow(true, j.id), 'go')))]);
+      const g = visibleGroup(runs.get('job:' + j.id));
+      if (g) entries.push(groupEntry(g, asks));
+    }
     const other = visibleGroup(runs.get('other'));
     if (other) entries.push(groupEntry(other, asks));
     if (!filter) for (const [key,q] of asks) if (!key.startsWith('card-')) entries.push(['ask:' + key,q,() => confirmCard(q)]);
@@ -1364,8 +1413,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     page.busy = !!(n || thinking);
   }
   function tick() {
-    if (page && !document.hidden && !treeOpen && performance.now() - liveBeat > 400) { liveBeat = performance.now(); live(); }
-    if (!page || liveOpen || document.hidden || treeOpen || ctx.state.sheet) return;
+    if (page && !document.hidden && !treeOpen && !flowOpen && performance.now() - liveBeat > 400) { liveBeat = performance.now(); live(); }
+    if (!page || liveOpen || flowOpen || document.hidden || treeOpen || ctx.state.sheet) return;
     const second = Math.floor(Date.now()/1000);
     if (page.second !== second) {
       page.second = second;
@@ -1713,11 +1762,14 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       return;
     }
     if (e.key === 'Escape') {
-      if (liveOpen) openLive(false);
+      if (flowOpen) window.TFFlowMap.key(e);
+      else if (liveOpen) openLive(false);
       else if (!$('mp').hidden) at.length || settingDef ? modelBack() : modelPop(false, true);
       else if (treeOpen) { if (inspecting) closeInspect(); else openTree(false); }
       else if (small()) { const k = opened('L') ? 'L' : 'R'; side(k,false,true); }
     }
+    else if (flowOpen) return window.TFFlowMap.key(e);
+    if (flowOpen) return;
     if (e.ctrlKey && e.shiftKey && /^Digit[0123]$/.test(e.code)) {
       e.preventDefault();
       if (e.code === 'Digit1') return openTree(!treeOpen);
@@ -1732,6 +1784,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     for (const k of ['L','R']) side(k,opened(k));
     place();
     if (treeOpen) { refreshTree(); whole(); }
+    window.TFFlowMap?.resize();
   }
   function update() {
     if (!page) return;
@@ -1739,6 +1792,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     refreshTimeline();
     refreshIdeas();
     refreshTree();
+    window.TFFlowMap?.update(project().flow);
     // 又用了 AI 才重算 token
     const calls = project().aiUsage?.total?.calls;
     if (usageKey !== calls) { usageKey = calls; loadUsage(); }
@@ -1746,6 +1800,9 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   function unmount() {
     if (!page) return;
     if ($('plans').key) planScroll = $('plans').scrollTop;
+    window.TFFlowMap?.unmount();
+    window.TFSea.pause('flow',false);
+    flowOpen = false;
     inputEl = previewEl = null;
     drafts.set(loadedFor, draft);
     observer.disconnect();
@@ -1819,6 +1876,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if (log.scrollHeight-log.scrollTop-log.clientHeight < 40) log.scrollTop = log.scrollHeight;
     }, true);
     bindTree();
+    bindFlow();
     // 大小改變後文字會重新換行：原本在最底就留在最底，往上看時停在同一段
     let hold = null;
     const size = log => log.clientWidth + 'x' + log.clientHeight + 'x' + log.scrollHeight;

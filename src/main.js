@@ -211,9 +211,10 @@ const background = new Set();
 const tracked = new WeakSet();
 
 let autoUploadTest = null;
+let flowListener = null, flowPush = null;
 
 function hasWork(p) {
-  return p.runner.running.size > 0 || p.runner.queue.length > 0 || !!p.runner.integration?.idle;
+  return p.runner.running.size > 0 || p.runner.queue.length > 0 || !!p.runner.integration?.idle || !!p.flow?.active;
 }
 
 function projectKey(dir) {
@@ -300,6 +301,8 @@ function detach() {
   watcher = null;
   current?.runner.off('changed', pushProject);
   current?.runner.off('preview', pushPreview);
+  if (flowListener) current?.flow?.off('changed', flowListener);
+  flowListener = null;
   if (current?.chat) {
     try { current.chat.stopInbox(); } catch {}
     if (chatListener) current.chat.off('message', chatListener);
@@ -314,9 +317,10 @@ let importModels = null;
 // 各家 AI 登入／滿載狀態（只用登入狀態指令與執行錯誤判斷，不讀權杖）
 const aiHealth = new (require('./core/ai-health').Health)();
 let healthTimer = null;
-require('./core/any-ai').setHealth(aiHealth);
-aiHealth.on('change', ({ provider, usable, status }) => {
+require('./core/any-ai').setHealth(aiHealth, () => registry ? registry.settings() : {});
+aiHealth.on('change', ({ provider, usable, status, from }) => {
   if (!require('./core/ai-health').AUTO.includes(provider)) return;
+  if (from === '未確認') return; // 剛開啟的第一次檢查；本來就沒有的那家不跳提醒
   try {
     const p = current;
     const text = usable ? '🔑 ' + provider + ' 已恢復可用，自動派工會照原本的偏好重新使用它。'
@@ -373,6 +377,11 @@ function attach(project, restore = false) {
   });
   trackQueue(project, restore);
   current.runner.on('changed', pushProject);
+  if (project.flow) {
+    flowListener = () => { clearTimeout(flowPush); flowPush = setTimeout(pushProject, 150); };
+    project.flow.on('changed', flowListener);
+    if (!project.flowSay) { project.flowSay = true; project.flow.on('say', text => project.chat?.add('system', '系統', text)); }
+  }
   current.runner.on('preview', pushPreview);
   current.runner.on('integration-passed', () => autoUploadTest?.(project));
   if (project.chat) {
@@ -550,6 +559,34 @@ function registerIpc() {
     } finally { ideaBusy = false; }
   }
   if (typeof setInterval === 'function') setInterval(ideaTick, 20000).unref?.();
+  // 照圖示跑的流程：存圖、開關、確認、打勾、退回
+  const flowCall = fn => (...args) => { const p = need(), r = fn(p.flow, ...args); return { snapshot: p.snapshot(), result: r }; };
+  handle('flow:save', flowCall((f, graph) => f.save(graph)));
+  handle('flow:reset', flowCall(f => f.reset()));
+  handle('flow:enable', flowCall((f, on) => f.enable(on === true)));
+  handle('flow:confirm', flowCall((f, id) => { f.confirm(id); }));
+  handle('flow:tick', flowCall((f, id) => { f.tick(id); }));
+  handle('flow:back', flowCall((f, id, note) => { f.back(id, note); }));
+  handle('flow:cancel', flowCall((f, id) => { f.cancel(id); }));
+  const library = require('./core/library');
+  const plainFn = e => ({ name: e.name, params: e.params, file: e.file, desc: e.desc, ret: e.ret, words: e.words, usedBy: e.usedBy.length, open: e.open });
+  handle('flow:library', query => {
+    const p = need();
+    library.sync(p.tree);
+    const all = library.entries(p.tree.dir), q = String(query || '').trim().slice(0, 200);
+    return { total: all.length, rows: (q ? library.rank(all, q) : all.slice(-6).reverse()).map(plainFn) };
+  });
+  // 卡片跑完由 changed 觸發；定時再看一次，等額度或重開後才接得上
+  function flowTick() {
+    for (const p of new Set([current, ...background])) if (p?.flow && !playing) {
+      try { p.flow.kick(); } catch (e) { p.chat?.add('system', '系統', '流程錯誤：' + e.message); }
+    }
+  }
+  if (typeof setInterval === 'function') {
+    setInterval(flowTick, 3000).unref?.();
+    // 閒下來時替沒有說明的函式補說明，每半小時最多一批
+    setInterval(() => { const p = current; if (p?.flow?.data.jobs.length && !hasWork(p)) p.flow.enrich(30).catch(() => {}); }, 30 * 60 * 1000).unref?.();
+  }
   handle('tree:setIntegration', (id, checks) => {
     const p = need();
     if (p.runner.integration.running === id) throw Error('請等整合驗收結束再修改指令');
@@ -1187,10 +1224,12 @@ function startAutoUpdate() {
       if (!tested.ok) return warn(sig, '偵測到新版本，但測試沒過，先不更新');
       if (Date.now() - lastTyping < 20000) return; // 使用者在打字
       if (rb.busy()) return;
-      if (!d.rendererOnly && busyProject()) return;
+      const blocked = () => d.rendererOnly ? '' : upd.blocker([current, ...background]);
+      const why = blocked();
+      if (why) return warn(sig + why, '新版本準備好了，' + why + '，做完會自動更新');
       backups.ensureRoot(root);
       const backupDir = backups.newAutoBackupDir(root);
-      if (!d.rendererOnly && busyProject()) return;
+      if (blocked()) return;
       upd.apply(devRoot, appRoot, d, backupDir);
       maintain(() => backups.recordAuto(root, backupDir));
       maintain(() => backups.archiveOld(root, s.keepUpdateBackups, backupDir));

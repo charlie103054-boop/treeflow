@@ -13,6 +13,7 @@ const { History } = require('./history');
 const { Runner, runCheck } = require('./runner');
 const { Integration } = require('./integration');
 const { Chat } = require('./chat');
+const { Flow } = require('./flow');
 const priv = require('./private');
 
 const IMPORT_LIMIT = 20000;
@@ -125,6 +126,7 @@ function mergeImport(tree, folders) {
 const DEFAULT_SETTINGS = {
   claudeWeekReserve: 40, gptWeekReserve: 0, h5Reserve: 10,
   askMode: true,
+  flowMode: true, // 照圖示跑的流程；每個方案可以在流程畫面關掉
   studioHotSync: true,
   aiPlaytest: 'auto',
   playtestModel: 'haiku',
@@ -243,7 +245,9 @@ class Project {
     // 只有實際方案監聽卡片狀態，統計與模型盲測的臨時 Runner 不啟動整合驗收。
     this.runner.integration = new Integration(this.runner, runCheck);
     this.cards.onStatusChange = card => this.runner.integration.afterCard(card);
-    this.chat = new Chat({ tree, cards: this.cards, runner: this.runner, settings });
+    this.flow = new Flow({ tree, cards: this.cards, runner: this.runner, settings });
+    this.runner.flow = this.flow;
+    this.chat = new Chat({ tree, cards: this.cards, runner: this.runner, settings, flow: this.flow });
     // 全自動開發：重開方案時收掉只差人類按通過的卡。
     try { this.runner.autoApprove(); } catch {}
   }
@@ -338,6 +342,7 @@ class Project {
       queued: [...this.runner.queue],
       waiting: Object.fromEntries(this.runner.waiting),
       integration: this.runner.integration.snapshot(),
+      flow: this.flow.snapshot(),
     };
   }
 }

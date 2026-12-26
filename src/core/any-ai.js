@@ -5,9 +5,20 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const BAD = new Set(['未安裝', '未登入', '登入失效']);
-let health = null;
-const setHealth = h => { health = h || null; };
-const missing = p => BAD.has(health?.get(p).status);
+const CMD = { Claude: 'claudeCmd', GPT: 'codexCmd' };
+const none = () => ({});
+let health = null, settings = none;
+const setHealth = (h, read) => { health = h || null; settings = read || none; };
+// 狀態檢查只看標準位置；裝在別處（設定填了路徑，或在 PATH 裡）不算沒裝
+function elsewhere(p) {
+  const cmd = settings()[CMD[p]] || (p === 'Claude' ? 'claude' : 'codex');
+  if (path.isAbsolute(cmd)) return fs.existsSync(cmd);
+  return (process.env.PATH || '').split(path.delimiter).some(d => d && ['.exe', '.cmd', ''].some(x => fs.existsSync(path.join(d, cmd + x))));
+}
+const missing = p => {
+  const s = health?.get(p).status;
+  return BAD.has(s) && !(s === '未安裝' && settings !== none && elsewhere(p));
+};
 const noClaude = () => missing('Claude') && !missing('GPT') && health.get('GPT').status === 'ok';
 const standIn = p => p === 'Claude' && noClaude() ? 'GPT' : p;
 

@@ -76,7 +76,9 @@
   function quotaChip() {
     const { h } = ctx;
     const health = ctx.state.aiHealth || [];
-    const parts = (quotaRows || []).map(q => {
+    const ready = health.some(x => x.auto && x.ready);
+    const absent = p => ready && health.some(x => x.provider === p && !x.usable && !x.lost && x.status !== '滿載');
+    const parts = (quotaRows || []).filter(q => !absent(q.provider)).map(q => {
       const hs = health.find(x => x.provider === q.provider);
       if (hs && !hs.usable) return q.provider + ' ' + (hs.needsLogin ? '🔑' : '⏳') + hs.status;
       if (!q.known) return q.provider + ' ?';

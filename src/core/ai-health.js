@@ -28,6 +28,7 @@ class Health extends EventEmitter {
     this.state = new Map(Object.keys(KEYS).map(p => [p, { status: '未確認', detail: '', at: 0 }]));
     this.checkedAt = -Infinity;
     this.pending = null;
+    this.worked = new Set(); // 這次開啟後曾經可用的，壞掉才需要提醒
   }
   get(p) { return this.state.get(p) || { status: '未確認', detail: '', at: 0 }; }
   usable(p) {
@@ -45,6 +46,7 @@ class Health extends EventEmitter {
     const before = this.usable(p);
     const was = this.get(p).status;
     this.state.set(p, { ...this.get(p), ...next, at: this.now() });
+    if (next.status === 'ok') this.worked.add(p);
     const after = this.usable(p);
     if (before !== after || (was !== next.status && BAD.has(next.status))) this.emit('change', { provider: p, usable: after, status: next.status, detail: next.detail || '', from: was });
   }
@@ -79,7 +81,8 @@ class Health extends EventEmitter {
   }
   summary() {
     return Object.keys(KEYS).map(p => ({ provider: p, key: KEYS[p], status: this.label(p), usable: this.usable(p),
-      auto: AUTO.includes(p), detail: this.get(p).detail || '', needsLogin: ['未登入', '登入失效'].includes(this.get(p).status) }));
+      auto: AUTO.includes(p), detail: this.get(p).detail || '', needsLogin: ['未登入', '登入失效'].includes(this.get(p).status),
+      ready: this.get(p).status === 'ok', lost: this.get(p).status === '登入失效' || this.worked.has(p) && BAD.has(this.get(p).status) }));
   }
 }
 
