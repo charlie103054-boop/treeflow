@@ -66,6 +66,7 @@ function mcpConfig() {
 async function run(p, { settings = {}, force = false, mcp, runAi = runClaude, steps, sleepMs } = {}) {
   const mode = settings.aiPlaytest || 'auto';
   if (mode === 'off' || (mode === 'ask' && !force)) return { skipped: mode === 'off' ? 'AI 試玩已關閉' : '等你按「開始 AI 試玩」' };
+  if (runAi === runClaude && require('./any-ai').missing('Claude')) return { skipped: 'AI 試玩需要 Claude（要操作 Studio），這次跳過，沒有算通過' };
   const c = require('./roblox').config(p);
   if (!c) return { skipped: '沒有連接 Roblox 場景' };
   const own = !mcp;

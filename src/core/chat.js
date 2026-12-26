@@ -14,6 +14,9 @@ const { isSecret, inScopeDir } = require('./guard');
 function isAuthError(text) {
   return /OAuth|authenticate|Not logged in|401|invalid token/i.test(String(text));
 }
+const anyAi = require('./any-ai');
+// 沒有安裝的那家也改用下一家
+const isMissing = text => /找不到.*(?:claude|codex)|ENOENT/i.test(String(text));
 const cardsMod = require('./cards');
 const { planPrompt } = require('./plan');
 const context = require('./context');
@@ -593,7 +596,7 @@ class Chat extends EventEmitter {
     // 沒選過就照「新方案預設」
     const s = this.settings;
     return this.offers(s.chatProvider) && s.chatProvider !== 'Claude'
-      ? { provider: s.chatProvider, model: String(s.chatModel || ''), chosen: false } : { provider: 'Claude', model: '', chosen: false };
+      ? { provider: s.chatProvider, model: String(s.chatModel || ''), chosen: false } : { provider: anyAi.standIn('Claude'), model: '', chosen: false };
   }
 
   modelFor(provider) {
@@ -710,7 +713,7 @@ class Chat extends EventEmitter {
     // 使用者自己選的 AI、自己送的訊息：保留線不擋，真的用完就照實顯示，不自動換家
     if (user && (chosen || this.settings.chatProvider)) {
       try { return await this.askAI(first, prompt, true); }
-      catch (e) { if (!isAuthError(String(e.message || e))) throw e; }
+      catch (e) { if (!isAuthError(String(e.message || e)) && !isMissing(e.message)) throw e; }
     }
     const order = [first, ...['Claude', 'GPT'].filter(p => p !== first)];
     let held = null, last;
@@ -722,7 +725,8 @@ class Chat extends EventEmitter {
       } catch (e) {
         last = e;
         const text = String(e.message || e);
-        const auth = !e.quota && (isAuthError(text) || provider === 'Antigravity' && /登入 Antigravity/.test(text) || provider === 'Gemini' && /auth method|sign.?in|log.?in/i.test(text));
+        const gone = !e.quota && isMissing(text);
+        const auth = gone || !e.quota && (isAuthError(text) || provider === 'Antigravity' && /登入 Antigravity/.test(text) || provider === 'Gemini' && /auth method|sign.?in|log.?in/i.test(text));
         const spent = e.quota || !context.limitError(text) && /usage limit|rate.?limit|RESOURCE_EXHAUSTED|\b429\b|quota exceeded/i.test(text);
         if (!auth && !spent) throw e;
         if (e.quota) held ||= provider;
@@ -731,7 +735,7 @@ class Chat extends EventEmitter {
         const why = auth ? 'auth' : text;
         if (this.warned[provider] === why) continue;
         this.warned[provider] = why;
-        this.add('system', '系統', auth
+        this.add('system', '系統', gone ? '這台電腦沒有安裝 ' + provider + '，改用 ' + next + '。' : auth
           ? provider + ' 登入失效，這一輪改用 ' + next + '。' + (provider === 'Claude'
             ? '請到 設定 → Claude 長效登入 重新產生權杖，或在 PowerShell 執行 claude auth login。' : '請到 設定 → AI 登入 重新登入。')
           : context.clip(text, 200) + '，這一輪改用 ' + next + '。');

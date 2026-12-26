@@ -138,6 +138,10 @@ class FileAgent {
       '--model',
       this.settings.fileAgentModel || 'haiku',
     ];
+    const anyAi = require('./any-ai');
+    if (anyAi.noClaude()) // GPT 只收文字，不能自己讀檔
+      return (await anyAi.askGpt({ settings: this.settings, track: { dir: this.tree.dir, kind: '檔案對話' },
+        input: priv.mask(this.tree.dir, maskAnthropic(fs.readFileSync(rulesFile, 'utf8') + '\n你沒有工具，只根據下面的文字回答；需要看檔案內容才能確定的就直說。\n' + prompt)) })).text;
     const res = await runClaude({
       cmd: this.settings.claudeCmd || 'claude',
       args,

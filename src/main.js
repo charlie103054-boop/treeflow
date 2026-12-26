@@ -314,6 +314,7 @@ let importModels = null;
 // 各家 AI 登入／滿載狀態（只用登入狀態指令與執行錯誤判斷，不讀權杖）
 const aiHealth = new (require('./core/ai-health').Health)();
 let healthTimer = null;
+require('./core/any-ai').setHealth(aiHealth);
 aiHealth.on('change', ({ provider, usable, status }) => {
   if (!require('./core/ai-health').AUTO.includes(provider)) return;
   try {
@@ -996,7 +997,7 @@ function registerIpc() {
   });
 
   // ---- 任務卡 ----
-  const defaultAI = s => s.defaultProvider === 'Gemini' && s.showGemini !== true ? 'Claude' : s.defaultProvider;
+  const defaultAI = s => s.defaultProvider === 'Gemini' && s.showGemini !== true ? require('./core/any-ai').standIn('Claude') : require('./core/any-ai').standIn(s.defaultProvider);
   handle('card:create', (fields) => {
     const s = registry.settings();
     const data = { provider: defaultAI(s), model: s.defaultModel, ...fields };

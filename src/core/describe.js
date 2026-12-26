@@ -5,6 +5,7 @@ const fs = require('fs');
 const { runClaude } = require('./claude');
 const { isProbablyText } = require('./history');
 const priv = require('./private');
+const anyAi = require('./any-ai');
 
 async function describeFile(tree, fileId, settings) {
   const node = tree.get(fileId);
@@ -37,6 +38,12 @@ async function describeFile(tree, fileId, settings) {
     body,
   ].join('\n');
 
+  if (anyAi.noClaude()) {
+    const { text, usage } = await anyAi.askGpt({ settings, input: priv.mask(tree.dir, input), track: { dir: tree.dir, kind: '檔案說明' } });
+    const line = text.trim().split('\n')[0].trim();
+    if (line) tree.setDescription(fileId, line);
+    return { line, usage };
+  }
   const res = await runClaude({
     cmd: settings.claudeCmd,
     args: ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--model', settings.describeModel || 'haiku', '--no-session-persistence'],
