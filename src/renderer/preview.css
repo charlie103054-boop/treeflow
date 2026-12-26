@@ -1,0 +1,49 @@
+/* 即時預覽樣式：配色沿用 style.css 的 CSS 變數（附預設值作後備） */
+.tf-flow-line { display: flex; align-items: center; gap: 8px; }
+.tf-flow-line .tf-flow-strip { flex: 1 1 auto; min-width: 0; }
+.tf-pv-toggle { flex: none; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; font-size: 12px; }
+.tf-pv-toggle:hover, .tf-pv-toggle.on { border-color: var(--accent); color: var(--accent); }
+
+.tf-pv { margin: 8px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+.tf-pv.big { margin: 0; flex: 1 1 auto; min-height: 0; border: 0; border-radius: 0; }
+.tf-pv-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.tf-pv-tabs { flex: 1 1 auto; display: flex; gap: 4px; overflow-x: auto; min-width: 0; }
+.tf-pv-acts, .tf-pv-modes { display: flex; gap: 6px; flex: none; }
+.tf-pv-modes { padding: 4px 8px 0; }
+.tf-pv-modes:empty { display: none; }
+.tf-pv-tab { flex: none; padding: 3px 10px; border: 1px solid transparent; border-radius: 6px 6px 0 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; font-family: Consolas, "Courier New", monospace; }
+.tf-pv-tab:hover { color: var(--text); }
+.tf-pv-tab.active { background: var(--well); color: var(--text); border-color: var(--border); }
+.tf-pv-btn { padding: 2px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font-size: 12px; }
+.tf-pv-btn:hover:not(:disabled), .tf-pv-btn.on { border-color: var(--accent); color: var(--accent); }
+.tf-pv-btn:disabled { opacity: 1; cursor: default; }
+
+.tf-pv-view { height: 320px; overflow: auto; margin: 6px 8px 8px; border-radius: 6px; background: var(--well); }
+.tf-pv.big .tf-pv-view { height: auto; flex: 1 1 auto; min-height: 0; }
+.tf-pv-view.code { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; line-height: 1.5; color: #d4d7de; }
+.tf-pv-empty { padding: 24px 12px; text-align: center; color: var(--muted); font-size: 13px; }
+.tf-pv-note { padding: 4px 10px; font-size: 12px; color: var(--muted); background: var(--well); position: sticky; top: 0; font-family: inherit; }
+.tf-pv-line { display: flex; white-space: pre; min-width: max-content; }
+.tf-pv-num { flex: none; width: 3.6em; padding-right: 8px; text-align: right; color: var(--muted); user-select: none; }
+.tf-pv-sign { flex: none; width: 1.4em; text-align: center; color: var(--muted); user-select: none; }
+.tf-pv-code { flex: 1 1 auto; padding-right: 12px; }
+.tf-pv-line.add { background: rgba(46, 160, 67, .22); }
+.tf-pv-line.add .tf-pv-sign { color: var(--good); }
+.tf-pv-line.del { background: rgba(248, 81, 73, .22); }
+.tf-pv-line.del .tf-pv-sign { color: var(--bad); }
+.tf-pv-line.ctx { color: var(--muted); }
+.tf-pv-fold { padding: 2px 10px; color: var(--accent); background: var(--well); cursor: pointer; font-size: 12px; user-select: none; }
+.tf-pv-fold:hover { text-decoration: underline; }
+.tf-hl-k { color: #dfb4ff; }
+.tf-hl-s { color: #98c379; }
+.tf-hl-c { color: var(--muted); font-style: italic; }
+.tf-hl-n { color: var(--warn); }
+
+.tf-pv-imgnav { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px; color: var(--text); font-size: 12px; }
+.tf-pv-imgbox { display: flex; justify-content: center; padding: 6px; }
+.tf-pv-img { max-width: 100%; height: auto; border-radius: 4px; background: var(--well); }
+
+.tf-pv-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, .6); display: flex; align-items: stretch; justify-content: stretch; padding: 16px; }
+.tf-pv-modal { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.tf-pv-modal-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--text); }
+.tf-pv-modal-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }

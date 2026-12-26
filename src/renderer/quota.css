@@ -1,0 +1,20 @@
+.quota { margin-bottom: 24px; }
+.quota-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.quota-list, .quota-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.quota-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.quota-card {
+  padding: 14px 16px;
+  background: rgb(16 39 74 / .86);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.quota-card strong { font-size: 15px; }
+.quota-card progress { display: block; width: 100%; height: 10px; margin: 4px 0 8px; accent-color: var(--accent); }
+.quota-balance { color: var(--accent); margin-top: 6px; }
+.quota-headline { font-size: 15px; margin: 4px 0; }
+.quota-more > summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.quota-more > div { font-size: 13px; margin-top: 2px; }

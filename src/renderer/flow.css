@@ -1,0 +1,35 @@
+/* 流程圖樣式 */
+.tf-flow-board { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; }
+.tf-flow-row { flex: none; max-width: 100%; }
+.tf-flow-head { overflow: hidden; }
+.tf-flow-empty { padding: 24px; color: var(--muted); text-align: center; }
+.tf-flow-row { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(128,128,128,0.06); overflow-x: auto; }
+.tf-flow-row.compact { padding: 6px 4px; border: none; background: none; }
+.tf-flow-head { flex: 0 0 220px; min-width: 200px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.tf-flow-quota { font-size: 11px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.tf-flow-head:hover .tf-flow-id { text-decoration: underline; }
+.tf-flow-id { font-weight: 700; }
+.tf-flow-goal { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-flow-ai { font-size: 12px; color: var(--accent); }
+.tf-flow-meta { font-size: 12px; color: var(--muted); }
+.tf-flow-stuck { align-self: flex-start; font-size: 12px; font-weight: 700; color: #fff; background: #913142; padding: 1px 8px; border-radius: 10px; }
+.tf-flow-strip { display: flex; align-items: flex-start; flex: 1; min-width: 480px; }
+.tf-link { flex: 1 1 14px; min-width: 10px; height: 2px; background: #183359; margin-top: 18px; }
+.tf-link.on { background: #3fb36b; }
+.tf-node { flex: 0 0 auto; width: 64px; text-align: center; }
+.tf-node-name { height: 36px; line-height: 36px; border-radius: 10px; font-size: 13px; font-weight: 600; background: #183359; color: var(--ink); border: 2px solid transparent; }
+.tf-node-time { font-size: 10px; color: var(--muted); margin-top: 3px; min-height: 12px; }
+.tf-node.done .tf-node-name { background: #195737; color: #fff; }
+.tf-node.current .tf-node-name { background: #24589d; color: #fff; animation: tf-breathe 1.6s ease-in-out infinite; }
+.tf-node.fail .tf-node-name { background: #913142; color: #fff; }
+.tf-node.skipped { opacity: 1; }
+.tf-node.idle .tf-node-name { background: #183359; color: var(--muted); }
+@keyframes tf-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(47,125,225,0.7); opacity: 1; }
+  50% { box-shadow: 0 0 10px 4px rgba(47,125,225,0.5); opacity: 1; }
+}
+/* 預覽面板展開在節點串下方，佔滿整列 */
+.tf-flow-row { flex-wrap: wrap; }
+.tf-flow-line { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.tf-pv-holder { flex: 1 0 100%; min-width: 0; }
+.tf-pv-holder:empty { display: none; }

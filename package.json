@@ -1,0 +1,27 @@
+{
+  "name": "tree-workflow",
+  "version": "0.2.0",
+  "description": "樹狀、可完全約束 AI 的工作流",
+  "main": "src/boot.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/core.test.js test/chat.test.js test/guard.test.js test/cli.test.js test/blender.test.js test/preview.test.js test/roblox.test.js test/manage.test.js test/visual.test.js test/continuity.test.js test/private.test.js test/usage.test.js test/health.test.js test/edit.test.js test/ui.test.js test/reserve.test.js",
+    "build:win": "node scripts/build-win.js"
+  },
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "cross-spawn": "^8.0.0",
+    "isomorphic-git": "^1.45.14",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.1"
+  },
+  "productName": "樹狀工作流",
+  "private": true
+}

@@ -1,0 +1,80 @@
+/* 上方狀態列與統一狀態圖示 */
+.status-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 16px; border-bottom: 1px solid var(--line); background: #183359; font-size: 13px;
+}
+.status-bar .sb-progress { font-weight: 600; color: var(--ink); }
+.status-bar .sb-idle { color: var(--muted); }
+.status-bar .sb-quota { margin-left: auto; color: var(--muted); }
+.status-bar .sb-item {
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--well); cursor: pointer; font-size: 13px;
+}
+.status-bar .sb-item:hover { background: #183359; }
+.st-icon { display: inline-block; min-width: 1.2em; text-align: center; font-size: 12px; }
+.st-running { color: var(--accent); }
+.st-queued { color: var(--muted); }
+.st-quota { color: var(--warn); }
+.st-depends { color: #dfb4ff; }
+.st-review { color: var(--accent); }
+.st-stuck { color: var(--bad); }
+.st-done { color: var(--good); }
+.st-todo { color: var(--muted); }
+.st-cancelled { color: var(--muted); }
+.status-bar .sb-item.st-stuck { border-color: #fca5a5; }
+.status-bar .sb-item.st-running { border-color: #93c5fd; }
+.status-bar .sb-item.st-quota { border-color: #fcd34d; }
+/* 卡號不截斷，路徑才截 */
+.chead .id { display: flex; gap: 2px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chead .id .cid { flex-shrink: 0; color: var(--ink); }
+/* 樹上的「叫 agent」平常隱藏，滑過那一列才出現 */
+.hover-only { visibility: hidden; }
+*:hover > .hover-only, .hover-only:focus { visibility: visible; }
+/* 任務卡清單 */
+.view-toggle { display: flex; gap: 4px; margin: 0 0 8px; }
+.view-toggle .active { background: #24589d; color: #fff; border-color: transparent; }
+.card-list .cgroup { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.card-list .cgroup > summary { padding: 6px 10px; font-weight: 600; cursor: pointer; }
+.card-list .crow { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-top: 1px solid #183359; cursor: pointer; font-size: 13px; }
+.card-list .crow:hover { background: #183359; }
+.card-list .crow.selected { background: var(--accent-soft); }
+.card-list .cid { font-family: Consolas, monospace; font-size: 12px; flex-shrink: 0; }
+.card-list .cgoal { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-list .cnote { color: var(--warn); font-size: 12px; white-space: nowrap; }
+.card-list .cpath { color: var(--muted); font-size: 12px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-list .tag { background: #183359; border-radius: 8px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
+.card-list .g-stuck > summary { color: var(--bad); }
+.card-list .g-running > summary { color: var(--accent); }
+.card-list .g-quota > summary { color: var(--warn); }
+/* 三欄主畫面：寬螢幕時對話固定在右欄 */
+.workspace.docked .tree-pane { width: 26%; min-width: 260px; }
+.chat-dock { width: 34%; min-width: 340px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.chat-dock > .pane-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.chat-dock > :last-child { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 8px; }
+.workspace.docked .tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+.workspace.docked .tab { padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+.workspace.docked .tabs > button { white-space: nowrap; flex-shrink: 0; }
+/* 設定分組 */
+.settings-group { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
+.settings-group > summary { padding: 8px 12px; font-weight: 600; cursor: pointer; background: #183359; border-radius: 6px; }
+.settings-group[open] > summary { border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+.settings-group > .settings-body { padding: 4px 12px 10px; }
+.full-auto { display:block; padding:10px 12px; margin-bottom:12px; background:#123c3e; border:1px solid var(--line); border-radius:6px; }
+.ideas-panel{border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin:8px 0}
+.ideas-panel textarea{width:100%;box-sizing:border-box}
+.idea-row{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--border)}
+.idea-icon{width:18px;text-align:center}.idea-text{flex:1}.idea-完成{color:var(--muted)}.idea-q{margin-top:4px}
+/* 面板操控（layout.js） */
+.workspace.custom-tree .tree-pane { width: var(--tree-w) !important; min-width: 200px !important; }
+.workspace.custom-chat .chat-dock { width: var(--chat-w) !important; min-width: 200px !important; }
+.workspace.tree-hidden .tree-pane, .workspace.chat-hidden .chat-dock { display: none; }
+.workspace.max-main .tree-pane, .workspace.max-main .chat-dock, .workspace.max-main .tf-splitter { display: none; }
+.workspace.max-chat .tree-pane, .workspace.max-chat .right-pane, .workspace.max-chat .tf-splitter { display: none; }
+.workspace.max-chat .chat-dock { width: auto !important; flex: 1; border-left: none; }
+.tf-splitter { flex: none; width: 6px; cursor: col-resize; position: relative; background: transparent; transition: background .15s; }
+.tf-splitter:hover, body.tf-dragging .tf-splitter { background: var(--accent-soft, rgba(59,130,246,.25)); }
+.tf-splitter.is-hidden { width: 14px; cursor: pointer; background: var(--line); }
+.tf-split-btn { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 16px; height: 36px; padding: 0; font-size: 10px; line-height: 1;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; opacity: 1; }
+.tf-splitter:hover .tf-split-btn, .tf-splitter.is-hidden .tf-split-btn { opacity: 1; }
+body.tf-dragging { cursor: col-resize; user-select: none; }
+.tf-max-btn { margin-left: 6px; }

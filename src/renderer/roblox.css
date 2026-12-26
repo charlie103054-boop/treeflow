@@ -1,0 +1,13 @@
+.rb-panel { padding: 18px; overflow: auto; }
+.rb-panel > * { margin-bottom: 12px; }
+.rb-panel table { width: 100%; text-align: left; border-collapse: collapse; }
+.rb-panel td, .rb-panel th { padding: 8px; border-bottom: 1px solid #8884; }
+.rb-panel button, .rb-tools label { margin: 4px; }
+.rb-warning { color: var(--warn); white-space: pre-wrap; }
+.rb-field label { display: block; font-weight: 600; margin-bottom: 4px; }
+.rb-field small { display: block; opacity: 1; margin-top: 4px; }
+.key-help { margin: 8px 0; }
+.key-help table { width: 100%; text-align: left; border-collapse: collapse; }
+.key-help td, .key-help th { padding: 4px 8px; border-bottom: 1px solid #8884; }
+.rb-hot { border:1px solid var(--line); background:var(--accent-soft); border-radius:6px; padding:8px 12px; margin:8px 0; } .rb-hot p { margin:4px 0; font-size:13px; }
+.rb-plays details{margin:4px 0}.rb-plays p{margin:2px 0 2px 12px;font-size:12px}.rb-bad{color:var(--danger,var(--bad))}
