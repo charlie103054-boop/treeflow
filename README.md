@@ -47,7 +47,6 @@
 ```
 npm install
 npm start          # 開啟程式
-npm test           # 核心測試
 npm run build:win  # 打包 Windows 免安裝版到 dist/
 ```
 
@@ -85,7 +84,7 @@ npm run build:win  # 打包 Windows 免安裝版到 dist/
 6. 「上傳測試版」會檢查語法、存版、建立快照、驗證場景，再上傳未發布版本（上限 20 MB）。送出前若版本又變動，請重新按上傳。上傳前請先關掉 Studio 裡的場景：Team Create 有人開著時 Roblox 會擋下上傳（回「Server is busy」）。遇到忙碌會等 30 秒、1 分、2 分各重試一次；等待時線上若出現新版本會停止，不會蓋掉。上傳完再打開 Studio。
 7. 測試通過後，在該版按「發布」並確認，所有玩家就會玩到這版。也可以選舊版重新測試或發布。只有測試版上傳成功且雜湊未變的檔案可以發布。若顯示「狀態不明」，請先核對遠端結果，程式不會自動重送。
 
-設定、對應表、建置快照與發版紀錄位於方案的 `.tree/roblox/`。測試 `test/roblox.test.js` 使用本機 Lune 及回送位址的假伺服器，無需 Roblox 帳號或真實金鑰。
+設定、對應表、建置快照與發版紀錄位於方案的 `.tree/roblox/`。自動測試只留在開發者的電腦，沒有放進公開的原始碼。
 
 ## 卡片管理與截圖驗收
 
@@ -102,4 +101,4 @@ npm run build:win  # 打包 Windows 免安裝版到 dist/
 
 設定中的「畫面改動自動截圖驗收」預設開啟。限 TreeFlow 自身原始碼，變更 src/renderer/、CSS 或 HTML 時，驗收指令成功後以打包版副本拍攝示範方案。若修改 src/main.js 且目標或條件要求熱更新，另外比對改色前後的畫面。截圖保存在 .tree/previews/，由獨立 Claude 對話檢視，計入卡片用量。不通過沿用原重試上限，無法判斷或無法截圖則交給人類驗收。原有人類驗收要求仍有效。
 
-視窗測試預設略過。使用 Windows 打包版 TreeFlow.exe 當 Node 執行 --test test/visual.test.js 時，另設 TREEFLOW_VISUAL_E2E=1 才會啟動副本。
+

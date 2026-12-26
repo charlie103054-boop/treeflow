@@ -10,7 +10,23 @@ const { aiSpawn: spawn } = require('./child-env');
 const ledger = require('./usage');
 const { zero } = ledger;
 
-function runGemini({ antigravity = false, cmd = 'gemini', args = [], input = '', cwd, env, timeoutMs = 30 * 60 * 1000, onEvent = () => {}, onSpawn = () => {}, track }) {
+// 反重力當主對話：在只放了關卡設定的空資料夾執行，任何工具都先被關卡拒絕（2026-12-26 用誘餌檔實測）。
+// 三層：關卡 hooks.json 全拒、權限 deny、執行中發現任何工具成功就立刻中止並丟掉回覆。
+const SEALED_DENY = ['command(*)', 'mcp(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)', 'read_file(*)', 'write_file(*)', 'unsandboxed(*)'];
+function sealAgy(base) {
+  const cwd = path.join(base, 'empty'), dir = path.join(cwd, '.agents'), gate = path.join(dir, 'deny.cmd');
+  // 關卡指令的路徑有空白或特殊字元時可能跑不起來，跑不起來等於沒有關卡
+  if (!/^[\w:\\/.~-]+$/.test(gate)) throw Error('暫存資料夾的路徑有空白或特殊字元，為了安全先不用反重力');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(gate, '@echo off\r\necho {"decision":"deny","reason":"no tools here, answer with text only"}\r\n');
+  fs.writeFileSync(path.join(dir, 'hooks.json'), JSON.stringify({ 'treeflow-gate': { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: gate, timeout: 10 }] }] } }));
+  return cwd;
+}
+const sealedArgs = model => ['--input-format', 'stream-json', '--output-format', 'stream-json', '--no-server', '--disable-slash-commands',
+  '--mode', 'accept-edits', '--settings', JSON.stringify({ permissions: { deny: SEALED_DENY } }), ...(model ? ['--model', model] : [])];
+const toolRan = step => step?.state === 'DONE' && step.tool_name !== 'finish' && !!(step.tool_name || /^(tool|subagent)$/.test(step.step_type));
+
+function runGemini({ antigravity = false, sealed = false, cmd = 'gemini', args = [], input = '', cwd, env, timeoutMs = 30 * 60 * 1000, onEvent = () => {}, onSpawn = () => {}, track }) {
   return new Promise((done) => {
     const entry = ledger.begin(track, antigravity ? 'Antigravity' : 'Gemini');
     const resolve = (res) => {
@@ -47,6 +63,11 @@ function runGemini({ antigravity = false, cmd = 'gemini', args = [], input = '',
         }
         if (ev?.event === 'step_update') {
           const step = ev.step_update;
+          if (sealed && toolRan(step)) {
+            failure = '反重力用了不該用的工具（' + (step.tool_name || step.step_type) + '），已中止，這次的回覆不採用';
+            child.kill();
+            return;
+          }
           if (step?.step_type === 'agent_response' && typeof step.text_delta === 'string')
             onEvent({type:'message',role:'assistant',content:step.text_delta});
           return;
@@ -58,6 +79,7 @@ function runGemini({ antigravity = false, cmd = 'gemini', args = [], input = '',
         if (ev?.event !== 'result') return;
         if (finished) { failure = 'Antigravity 回傳多個結案結果'; return; }
         finished = true;
+        if (sealed && failure) return;
         const result = ev.result;
         if (result?.status !== 'SUCCESS') {
           failure = result?.error?.message || result?.error || 'Antigravity 未完成任務';
@@ -133,7 +155,7 @@ function runGemini({ antigravity = false, cmd = 'gemini', args = [], input = '',
       else if (antigravity && !finished) error = 'Antigravity 未回傳完整結果，已停止驗收';
       if (antigravity && /not signed in|authentication required|not logged in/i.test(error || stderr))
         error = '請至設定按「登入 Antigravity」，完成 Google 登入後再執行。';
-      if (antigravity && !error && /tool .*(?:denied|requires approval)|permission denied|not allowed by policy/i.test(stderr))
+      if (antigravity && !sealed && !error && /tool .*(?:denied|requires approval)|permission denied|not allowed by policy/i.test(stderr))
         error = 'Antigravity 有操作被拒絕，請核對工作範圍。';
       resolve({ ok: !error, error, events, usage, sessionId, lastMessage, timedOut, code });
     });
@@ -193,4 +215,4 @@ priority = 920
 const readOnlyArgs = (policyFile, model) => ['-p', '', '-o', 'stream-json', '--approval-mode', 'plan',
   '--admin-policy', policyFile, '--allowed-mcp-server-names', 'none', '-e', 'none', '--skip-trust', ...(model ? ['-m', model] : [])];
 
-module.exports = { READ_ONLY_POLICY, readOnlyArgs, findGemini, runGemini, describeGeminiEvent };
+module.exports = { sealAgy, sealedArgs, toolRan, READ_ONLY_POLICY, readOnlyArgs, findGemini, runGemini, describeGeminiEvent };

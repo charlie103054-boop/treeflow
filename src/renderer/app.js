@@ -50,7 +50,8 @@ function modelSelect(provider, model) {
     { provider: 'Antigravity', title: 'Antigravity（反重力）', models: [] },
     { provider: 'Gemini', title: 'Gemini（CLI）', models: [] },
   ];
-  const sets = groups.map((g) => ({ title: g.provider === 'Antigravity' ? AGY_DISABLED : groupTitle(g),
+  const gemOn = state.home?.settings?.showGemini === true;
+  const sets = groups.filter(g => g.provider !== 'Gemini' || gemOn).map((g) => ({ title: g.provider === 'Antigravity' ? AGY_DISABLED : groupTitle(g),
     opts: [...(g.provider === 'Claude' ? [] : [{ value: `${g.provider}|`, text: `${g.title} · 設定的模型` }]), ...providerOptions(g)] }));
   const cur = provider === '自動' ? '自動|' : ['GPT', 'Gemini', 'Antigravity'].includes(provider)
     ? `${provider}|${model || ''}` : `Claude|${model || 'sonnet'}`;
@@ -333,6 +334,7 @@ async function openSettings(focusKey) {
   const ccmd = h('input', { value: s.codexCmd || 'codex' });
   const cmodel = h('input', { value: s.codexModel || '', placeholder: '留空＝用 Codex 自己的預設模型', list: 'dl-gpt-models' });
   const gcmd = h('input', { value: s.geminiCmd || 'gemini' });
+  const showGem = h('input', { type: 'checkbox', checked: s.showGemini === true });
   const gmodel = h('input', { value: s.geminiModel || '', placeholder: '留空＝用 Gemini CLI 預設模型', list: 'dl-gemini-models' });
   const acmd = h('input', { value: s.agyCmd || 'agy' });
   const amodel = h('input', { value: s.agyModel || '', placeholder: '留空使用 Antigravity 預設模型', list: 'dl-agy-models' });
@@ -462,7 +464,8 @@ async function openSettings(focusKey) {
       ),
       h('div', { class: 'grid2' },
         h('div', {}, h('label', {}, 'Gemini 指令（CLI）', h('span', { class: 'hint' }, '　Windows 會自動找 gemini.cmd')), gcmd),
-        h('div', {}, h('label', {}, 'Gemini 模型'), gmodel)
+        h('div', {}, h('label', {}, 'Gemini 模型'), gmodel),
+        h('label', { class: 'check' }, showGem, '顯示 Gemini（主對話、換 AI、任務卡都可以選它）')
       )),
       settingsGroup('模型', false,
       h('div', { class: 'grid2' },
@@ -555,6 +558,7 @@ async function openSettings(focusKey) {
               agyModel: amodel.value.trim(),
               geminiCmd: gcmd.value.trim() || 'gemini',
               geminiModel: gmodel.value.trim(),
+              showGemini: showGem.checked,
               defaultProvider: model.pick().provider,
               defaultModel: model.pick().model,
               describeModel: dmodel.value,
@@ -1251,7 +1255,7 @@ function quickCardForm(branchId) {
     h('option', { value: 'Claude', selected: !['自動', 'GPT', 'Gemini', 'Antigravity'].includes(state.home?.settings?.defaultProvider) }, 'Claude'),
     h('option', { value: 'GPT', selected: state.home?.settings?.defaultProvider === 'GPT' }, 'GPT（Codex）'),
     h('option', { value: 'Antigravity', disabled: true }, AGY_DISABLED),
-    h('option', { value: 'Gemini', selected: state.home?.settings?.defaultProvider === 'Gemini' }, 'Gemini（CLI）')
+    state.home?.settings?.showGemini === true ? h('option', { value: 'Gemini', selected: state.home?.settings?.defaultProvider === 'Gemini' }, 'Gemini（CLI）') : null
   );
   const model = h('input', { id: 'quick-model' });
   const modelHint = () => {
@@ -1367,7 +1371,7 @@ function cardForm(base) {
   const details = h('textarea', { rows: 3, placeholder: '補充背景、限制或注意事項（可留空）' }, detailsText);
   const human = h('input', { type: 'checkbox', checked: !!base.humanReview });
   const hs = (state.home && state.home.settings) || {};
-  const defaultProvider = hs.defaultProvider === 'Antigravity' ? '自動' : hs.defaultProvider;
+  const defaultProvider = hs.defaultProvider === 'Antigravity' ? '自動' : hs.defaultProvider === 'Gemini' && hs.showGemini !== true ? 'Claude' : hs.defaultProvider;
   const model = base.provider || base.model
     ? modelSelect(base.provider || 'Claude', base.model)
     : modelSelect(defaultProvider || 'Claude', hs.defaultModel || 'sonnet');

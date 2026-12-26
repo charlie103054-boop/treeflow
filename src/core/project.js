@@ -150,6 +150,7 @@ const DEFAULT_SETTINGS = {
   modelLadder: null, // 由 auto.ladder 依目前的 GPT 設定建立
   geminiCmd: 'gemini',
   geminiModel: '',
+  showGemini: false,
   agyCmd: 'agy',
   agyModel: '',
   defaultProvider: 'Claude',

@@ -144,7 +144,7 @@ window.TFRoblox = (() => {
       };
       showPlays();
       box.append(h('div',{ class:'rb-hot' },h('b',{},'AI 試玩'),
-        h('p',{},'Claude 在 Studio 試玩一輪（進遊戲→做一次主要玩法→拿獎勵→變強→再玩一次），只能操作與觀察，不能改腳本；發現問題會交給方案 AI 開修正卡。Studio 必須是編輯模式（沒有在試玩）。'),
+        h('p',{},'Claude 在 Studio 試玩一輪（進遊戲→主要玩法→拿獎勵→再玩一次，或照這個方案自己的步驟），只能操作與觀察，不能改腳本；發現問題會交給方案 AI 開修正卡。Studio 必須是編輯模式（沒有在試玩）。'),
         button('開始 AI 試玩',async () => { toast('AI 試玩開始，約幾分鐘…'); await api('studio:playtest'); showPlays(); }), plays));
       box.append(h('p',{},'上傳前請先關掉 Studio 裡的這個場景，開著時 Roblox 會擋下上傳。'),button('上傳測試版',() => test()),note,
         h('p',{},'上傳完成後，再打開 Studio 就會看到新版。可在 Studio 改地圖並存檔，下次上傳會自動帶入；腳本請在 TreeFlow 改。'));

@@ -332,7 +332,7 @@ class Runner extends EventEmitter {
       `渲染完成（第 ${state.requests} 次，這次 ${r.images.length} 張，本卡已用 ${state.images}/${state.limit} 張）。${how}`,
       ...r.images.map(i => `- ${i.label}：${i.file}`),
       ...(r.errors.length ? ['渲染問題：' + r.errors.join('；')] : []),
-      ...(context.length ? ['圖中淺灰半透明的是同批已完成的其他部件（' + context.map(f => path.basename(f, '.py')).join('、') + '），彩色的是本卡部件：請檢查和它們的關係，例如該接的地方有沒有接上、有沒有互相穿過、上下方向和參考圖是否一致。看圖檢查要加一行「- 與其他部件的關係：…」。'] : []),
+      ...(context.length ? ['圖中淺灰半透明的是同批已完成的其他部件（' + context.map(f => path.basename(f, '.py')).join('、') + '），彩色的是本卡部件：請檢查和它們的關係，例如該穿過的孔有沒有對準、有沒有碰到或穿進別的部件、上下方向和參考圖是否一致。看圖檢查要加一行「- 與其他部件的關係：…」。'] : []),
       ...(refs.length ? ['請和參考圖逐一比對比例、形狀和細節（參考圖：' + refs.map(r => r.label.replace('參考圖：', '') + ' ' + r.file).join('、') + '）。'] : []),
       auto ? ['請打開每張圖（含各部件特寫）逐項檢查，並在回覆裡寫一個「看圖檢查」區塊，每個部件一行，對照參考圖和部件清單寫出位置、方向、有沒有穿插或懸空：',
         '```看圖檢查', '- 部件名稱：OK（位置、方向正確，無穿插）', '- 部件名稱：有問題：說明', '- 與其他部件的關係：OK／有問題（圖中灰色是其他部件時才需要）', '```',
@@ -1546,7 +1546,7 @@ class Runner extends EventEmitter {
         if (!block || bad.length) {
           renderState.listAsks = (renderState.listAsks || 0) + 1;
           prompt = needRelation && list.found
-            ? '看圖檢查還少一行「- 與其他部件的關係：…」：對照參考圖說明和旁邊灰色部件的關係（例如該接的地方有沒有接上、有沒有互相穿過、上下方向對不對）。有問題先修再交件。'
+            ? '看圖檢查還少一行「- 與其他部件的關係：…」：對照參考圖說明和旁邊灰色部件的關係（例如該穿過的孔有沒有對準、有沒有碰到或穿進別的部件、上下方向對不對）。有問題先修再交件。'
             : !block
             ? '交件前請先寫「看圖檢查」：對照參考圖和部件清單，每個部件一行寫出位置、方向、有沒有穿插或懸空（格式見上一則）。有問題先修再交件。'
             : '你在看圖檢查裡列出了問題：\n' + bad.join('\n') + '\n請先修改檔案解決這些問題，再交件（改完會重新驗收）。';
@@ -2069,6 +2069,7 @@ class Runner extends EventEmitter {
     checkProvider(provider);
     if (!['Claude', 'GPT', 'Gemini', '自動'].includes(provider)) throw Error('不支援的供應商');
     const s = this.settings;
+    if (provider === 'Gemini' && s.showGemini !== true) throw Error('現在沒有使用 Gemini，可以到設定打開「顯示 Gemini」');
     return { provider, model: provider === 'Claude' ? (s.defaultProvider === 'Claude' && s.defaultModel || 'sonnet') : '' };
   }
 

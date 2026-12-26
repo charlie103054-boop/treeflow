@@ -18,8 +18,15 @@ const DENIED = ['execute_luau', 'multi_edit', 'save_place', 'close_place', 'open
   'request_permission_change', 'create_skill', 'edit_skill', 'subagent', 'open_plugin', 'http_get', 'store_image',
   'submit_feedback', 'video_capture'].map(t => 'mcp__Roblox_Studio__' + t);
 
-const DEFAULT_STEPS = ['進入遊戲（角色出生、介面出現）', '做一次主要玩法', '得到結果', '拿到獎勵（得錢或道具）',
-  '變強（升級或購買道具等）', '再玩一次'];
+const DEFAULT_STEPS = ['進入遊戲（角色出生、介面出現）', '做一次主要玩法', '拿到獎勵', '再玩一次'];
+// 各方案自己的步驟留在本機：<方案>/.tree/playtest-steps.json，內容是文字陣列
+function planSteps(dir) {
+  try {
+    const list = JSON.parse(fs.readFileSync(path.join(dir, '.tree', 'playtest-steps.json'), 'utf8'));
+    if (Array.isArray(list) && list.length && list.every(x => typeof x === 'string' && x.trim())) return list.slice(0, 20);
+  } catch {}
+  return null;
+}
 
 function prompt({ studio, steps, design }) {
   return [
@@ -78,7 +85,7 @@ async function run(p, { settings = {}, force = false, mcp, runAi = runClaude, st
     args: ['-p', '--output-format', 'json', '--model', settings.playtestModel || 'haiku', '--no-session-persistence',
       '--mcp-config', mcpConfig(), '--strict-mcp-config', '--tools', '', '--allowedTools', ALLOWED.join(','), '--disallowedTools', DENIED.join(','),
       '--max-turns', '60'],
-    input: prompt({ studio, steps: steps || p.tree.root?.playSteps || DEFAULT_STEPS, design }) + (scripted ?
+    input: prompt({ studio, steps: steps || planSteps(p.tree.dir) || p.tree.root?.playSteps || DEFAULT_STEPS, design }) + (scripted ?
       '\n\n程式已用真的 Remote 自動走完這一輪而且全部通過。你的重點是看畫面與手感：介面是否清楚、有沒有重疊、提示是否看得懂；看不到畫面就照實說。' : ''),
     cwd: p.tree.dir,
     timeoutMs: 15 * 60 * 1000,
@@ -130,4 +137,4 @@ function repairRequest(rows) {
     last.problems.map(x => '- ' + x).join('\n') };
 }
 
-module.exports = { run, parseReport, prompt, record, summary, repairRequest, TOOLS, ALLOWED, DENIED, DEFAULT_STEPS };
+module.exports = { run, parseReport, prompt, record, summary, repairRequest, TOOLS, ALLOWED, DENIED, DEFAULT_STEPS, planSteps };

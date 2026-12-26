@@ -27,8 +27,8 @@ try {
 }
 const parseYaml = (s) => (YAML.parse ? YAML.parse(s) : YAML.load(s));
 
-const CHAT_AI = ['Claude', 'GPT', 'Gemini']; // 程式擋得住改檔的才放進來
-const PRODUCT = { gpt: 'GPT', gemini: 'Gemini' };
+const CHAT_AI = ['Claude', 'GPT', 'Antigravity', 'Gemini']; // 程式擋得住改檔的才放進來
+const PRODUCT = { gpt: 'GPT', gemini: 'Gemini', agy: '反重力' };
 const RETRIES = 3; // 任務卡被擋下時最多重提幾次
 const CARD_BLOCK = /```任務卡[^\n]*\n([\s\S]*?)```/g;
 const DISPATCH_BLOCK = /```派出[^\n]*\n([\s\S]*?)```/g;
@@ -570,31 +570,47 @@ class Chat extends EventEmitter {
 
   // ---------- 主對話用哪一家 AI ----------
   // 每個方案各記一份；沒選過就是原本的 Claude 與設定裡的對話模型。只影響主對話，不影響任務卡派給誰。
+  // 獨立的 Gemini 預設收起來，設定勾「顯示 Gemini」才會回來；登入和舊紀錄都不動
+  offers(provider) {
+    return CHAT_AI.includes(provider) && (provider !== 'Gemini' || this.settings.showGemini === true);
+  }
+
+  retireGemini() {
+    if (this.settings.showGemini === true) return;
+    try {
+      if (JSON.parse(fs.readFileSync(this.modelFile, 'utf8')).provider !== 'Gemini') return;
+      fs.renameSync(this.modelFile, path.join(this.dir, 'model-gemini.json'));
+    } catch { return; }
+    const now = this.picked().provider;
+    this.add('system', '系統', '這裡不再使用 Gemini，之後由 ' + now + (this.modelFor(now) ? '（' + this.modelFor(now) + '）' : ' ') + '回覆');
+  }
+
   picked() {
     try {
       const p = JSON.parse(fs.readFileSync(this.modelFile, 'utf8'));
-      if (CHAT_AI.includes(p.provider)) return { provider: p.provider, model: String(p.model || ''), chosen: true };
+      if (this.offers(p.provider)) return { provider: p.provider, model: String(p.model || ''), chosen: true };
     } catch {}
     // 沒選過就照「新方案預設」
     const s = this.settings;
-    return CHAT_AI.includes(s.chatProvider) && s.chatProvider !== 'Claude'
+    return this.offers(s.chatProvider) && s.chatProvider !== 'Claude'
       ? { provider: s.chatProvider, model: String(s.chatModel || ''), chosen: false } : { provider: 'Claude', model: '', chosen: false };
   }
 
   modelFor(provider) {
     const p = this.picked(), s = this.settings;
     if (p.provider === provider && p.model) return p.model;
-    return { Claude: (s.chatProvider || 'Claude') === 'Claude' && s.chatModel || 'sonnet', GPT: s.codexModel, Gemini: s.geminiModel }[provider] || '';
+    return { Claude: (s.chatProvider || 'Claude') === 'Claude' && s.chatModel || 'sonnet', GPT: s.codexModel, Gemini: s.geminiModel, Antigravity: s.agyModel }[provider] || '';
   }
 
   modelStatus() {
+    this.retireGemini();
     const p = this.picked();
     return { ...p, using: this.modelFor(p.provider) };
   }
 
   // 排在目前這一輪後面，不會中途換掉正在回答的 AI
   setModel(provider, model = '') {
-    if (!CHAT_AI.includes(provider)) throw Error(provider === 'Antigravity' ? 'Antigravity 還擋不住它改檔，主對話先不能用' : '主對話不支援這個 AI');
+    if (!this.offers(provider)) throw Error('主對話不支援這個 AI');
     model = String(model || '').trim();
     if (!/^[\w.:@/\[\]-]{0,80}$/.test(model)) throw Error('模型名稱格式不對');
     const job = this.chain.then(() => {
@@ -615,14 +631,15 @@ class Chat extends EventEmitter {
   }
 
   // GPT 和 Gemini 每輪都給完整前情，讀的是臨時複本；私人檔案與金鑰不會複製進去。
-  isolatedInput(prompt) {
+  isolatedInput(prompt, sealed = false) {
     const history = this.messages().filter(m => m.role !== 'system').slice(-10);
     const ideas = (this.tree.root?.ideas || []).slice(-20);
     return [rulesText(this.projectName(), this.settings.askMode, this.tree.root?.fullAuto === true),
       designText(this.tree.dir) + planPrompt(this.tree.root, true),
       priv.brief(this.tree.dir),
       ...(ideas.length ? ['【靈感清單】', ...ideas.map(i => i.id + '｜' + i.status + '｜' + context.clip(i.text.split('\n')[0], 80))] : []),
-      '只可讀取工作區內的檔案，不可執行任何改檔操作。最近對話如下：',
+      sealed ? '你沒有任何工具，不要呼叫工具，也看不到專案檔案。只根據這裡的文字回答；需要看檔案內容才能確定的，就直說看不到，或開任務卡處理。最近對話如下：'
+        : '只可讀取工作區內的檔案，不可執行任何改檔操作。最近對話如下：',
       ...history.map(m => m.role + '：' + context.clip(m.text, 500)), prompt].join('\n');
   }
 
@@ -663,7 +680,23 @@ class Chat extends EventEmitter {
     });
   }
 
+  // 反重力看不到任何檔案，只收文字
+  async askAgy(prompt) {
+    const root = this.tree.dir, model = this.modelFor('Antigravity');
+    const input = priv.mask(root, maskAnthropic(this.isolatedInput(prompt, true)));
+    const base = fs.mkdtempSync(path.join(require('os').tmpdir(), 'chat-agy-'));
+    try {
+      const res = await gemini.runGemini({ antigravity: true, sealed: true, track: { dir: root, kind: '方案對話', model },
+        cmd: require('./local-ai').findAgy(this.settings.agyCmd), args: gemini.sealedArgs(model), cwd: gemini.sealAgy(base), input });
+      if (!res.ok || !res.lastMessage) throw Error(res.error || '反重力沒有回覆');
+      return res.lastMessage;
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  }
+
   askAI(provider, prompt, ignoreReserve = false) {
+    if (provider === 'Antigravity') return this.askAgy(prompt);
     if (provider === 'GPT') return this.askGpt(prompt, ignoreReserve);
     if (provider === 'Gemini') return this.askGemini(prompt);
     return ignoreReserve ? this.runOnce(prompt, false, true) : this.runOnce(prompt);
@@ -672,6 +705,7 @@ class Chat extends EventEmitter {
   // 先用選定的 AI；額度不夠或登入失效才換另一家，並告訴使用者。
   // user：使用者自己送出的訊息。都到保留線時仍照送，保留的額度就是留給使用者用的。
   async runWithFallback(prompt, user = false) {
+    this.retireGemini();
     const { provider: first, chosen } = this.picked();
     // 使用者自己選的 AI、自己送的訊息：保留線不擋，真的用完就照實顯示，不自動換家
     if (user && (chosen || this.settings.chatProvider)) {
@@ -688,7 +722,7 @@ class Chat extends EventEmitter {
       } catch (e) {
         last = e;
         const text = String(e.message || e);
-        const auth = !e.quota && (isAuthError(text) || provider === 'Gemini' && /auth method|sign.?in|log.?in/i.test(text));
+        const auth = !e.quota && (isAuthError(text) || provider === 'Antigravity' && /登入 Antigravity/.test(text) || provider === 'Gemini' && /auth method|sign.?in|log.?in/i.test(text));
         const spent = e.quota || !context.limitError(text) && /usage limit|rate.?limit|RESOURCE_EXHAUSTED|\b429\b|quota exceeded/i.test(text);
         if (!auth && !spent) throw e;
         if (e.quota) held ||= provider;

@@ -996,9 +996,10 @@ function registerIpc() {
   });
 
   // ---- 任務卡 ----
+  const defaultAI = s => s.defaultProvider === 'Gemini' && s.showGemini !== true ? 'Claude' : s.defaultProvider;
   handle('card:create', (fields) => {
     const s = registry.settings();
-    const data = { provider: s.defaultProvider, model: s.defaultModel, ...fields };
+    const data = { provider: defaultAI(s), model: s.defaultModel, ...fields };
     checkProvider(data.provider);
     need().cards.create(data);
     return need().snapshot();
@@ -1007,7 +1008,7 @@ function registerIpc() {
     const p = need();
     if (p.tree.get(branchId).type !== 'branch') throw new Error('只能在分支上叫 agent');
     const { provider, checks } = normalize({
-      provider: fields.provider || registry.settings().defaultProvider,
+      provider: fields.provider || defaultAI(registry.settings()),
       checks: fields.checks,
     });
     checkProvider(provider);
@@ -1236,7 +1237,7 @@ function registerGithub(vault) {
     for (const name of ['ROBLOX_API_KEY', 'CLAUDE_OAUTH_TOKEN', 'GITHUB_TOKEN']) { try { const v = vault.named(name).get(); if (v) secrets.push(v); } catch {} }
     const own = path.resolve(devRoot() || app.getAppPath());
     return { dirs: [...plans.map(p => p.dir), own], secrets,
-      plans: plans.filter(p => path.resolve(p.dir) !== own).map(p => p.name).filter(n => !/^(TreeFlow|樹狀工作流)$/i.test(n)) };
+      plans: plans.filter(p => path.resolve(p.dir) !== own).flatMap(p => [p.name, path.basename(p.dir)]) };
   };
   const connected = () => !!key.status();
   const pub = github = new gh.Publisher({ dir: path.join(app.getPath('userData'), 'github'), token: () => connected() ? key.get() : '', me });

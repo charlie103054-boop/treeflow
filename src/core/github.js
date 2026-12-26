@@ -19,8 +19,8 @@ async function fileSha256(file) {
   return sum.digest('hex');
 }
 
-// ---------- 白名單：只有 TreeFlow 自己的程式、測試、腳本和說明 ----------
-const ALLOW = /^(?:src\/.+\.(?:js|cjs|css|html|md|json|luau?|toml|py)|test\/(?:[\w.-]+\.(?:js|luau)|fake-claude|fake-codex)|scripts\/[\w.-]+\.js|package\.json|package-lock\.json|README\.md)$/;
+// ---------- 白名單：只有 TreeFlow 自己的程式、腳本和說明；測試只留在本機 ----------
+const ALLOW = /^(?:src\/.+\.(?:js|cjs|css|html|md|json|luau?|toml|py)|scripts\/[\w.-]+\.js|package\.json|package-lock\.json|README\.md)$/;
 function sourceFiles(appRoot, devRoot) {
   const files = new Map(), skipped = [];
   const add = (root, rel) => {
@@ -31,9 +31,9 @@ function sourceFiles(appRoot, devRoot) {
     } else if (ALLOW.test(rel) && !EXCLUDE.test(path.basename(rel)) && fs.lstatSync(file).isFile()) files.set(rel, fs.readFileSync(file));
     else skipped.push(rel);
   };
-  // 程式碼取自已套用的正式版，測試與說明取自開發資料夾
+  // 程式碼取自已套用的正式版，腳本與說明取自開發資料夾
   for (const rel of ['src', 'package.json']) add(appRoot, rel);
-  for (const rel of ['test', 'scripts', 'package-lock.json', 'README.md']) add(devRoot, rel);
+  for (const rel of ['scripts', 'package-lock.json', 'README.md']) add(devRoot, rel);
   return { files, skipped };
 }
 
@@ -43,12 +43,41 @@ const SAFE_EMAIL = /@(?:users\.noreply\.github\.com|(?:[\w-]+\.)*example\.(?:com
 const TOKEN = /github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_-]{20,}\.eyJ[A-Za-z0-9_-]{20,}/;
 const TEXT = /\.(?:js|cjs|mjs|json|md|txt|html|css|luau?|ya?ml|toml|py|ts|map)$|\/fake-[a-z]+$/i;
 // me：這台電腦的個人字串。secrets 是已存的金鑰原文，只在記憶體裡比對。
+// 各方案的 Roblox 遊戲、體驗和帳號編號：讀不懂的檔案就停，不當成沒有
+function robloxIds(dirs = []) {
+  const ids = new Set();
+  const walk = dir => {
+    let list;
+    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    for (const e of list) {
+      const file = path.join(dir, e.name);
+      if (e.isDirectory()) walk(file);
+      else if (/\.jsonl?$/i.test(e.name))
+        for (const m of fs.readFileSync(file, 'utf8').matchAll(/"(?:placeId|universeId|creatorId|userId|groupId)"\s*:\s*"?(\d{5,})/g)) ids.add(m[1]);
+    }
+  };
+  for (const d of dirs) if (d) walk(path.join(d, '.tree', 'roblox'));
+  return [...ids];
+}
+// 方案名稱、資料夾名、其他 GitHub 專案名：整串和拆開的每一段都比對，工具本身的名稱和一般用字除外
+const COMMON = /^(?:treeflow|樹狀工作流|roblox|desktop|downloads|documents|projects?|project|新方案|新專案|未命名)$/i;
+function planWords(names = []) {
+  const long = w => /[^\x00-\x7f]/.test(w) ? w.length >= 3 : w.length >= 6;
+  return [...new Set(names.filter(Boolean).flatMap(n => [n, ...n.split(/[\s_｜|()（）\-]+/)]).map(n => n.trim()).filter(n => long(n) && !COMMON.test(n)))];
+}
+// 這台電腦上其他方案連到的 GitHub 專案名
+function repoNames(dirs = []) {
+  return dirs.flatMap(d => {
+    try { return [...fs.readFileSync(path.join(d, '.git', 'config'), 'utf8').matchAll(/url\s*=\s*\S*[/:]([^/\s]+?)(?:\.git)?\s*$/gm)].map(m => m[1]); } catch { return []; }
+  });
+}
 function scanner(me = {}) {
+  const ids = robloxIds(me.dirs), game = ids.length ? RegExp('(?<!\\d)(?:' + ids.join('|') + ')(?!\\d)') : null;
   const home = me.home ?? os.homedir(), user = me.user ?? os.userInfo().username;
   const paths = [home, ...(me.dirs || [])].filter(p => p && p.length > 4)
     .flatMap(p => [p, p.replace(/\\/g, '/'), p.replace(/\\/g, '\\\\')]);
   const name = user && user.length > 3 ? RegExp('(?<![A-Za-z])' + user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])', 'i') : null;
-  const plans = (me.plans || []).filter(p => p && p.length > 4);
+  const plans = planWords([...(me.plans || []), ...repoNames(me.dirs)]).map(p => p.toLowerCase());
   const keys = (me.secrets || []).filter(s => s && s.length > 10);
   return (rel, data, own = true) => {
     const hit = [];
@@ -56,14 +85,16 @@ function scanner(me = {}) {
     if (paths.some(p => data.includes(p) || data.includes(Buffer.from(p, 'utf16le')))) hit.push('含有本機路徑');
     if (/(?:^|\/)TreeFlow\.exe$/i.test(rel)) {
       if (exeOwner(data)?.clean === false) hit.push('版權欄有個人名稱');
-      if ([user, ...plans].some(p => p?.length > 3 && data.includes(Buffer.from(p, 'utf16le')))) hit.push('含有使用者或方案名稱');
+      if ([user, ...(me.plans || [])].some(p => p?.length > 3 && data.includes(Buffer.from(p, 'utf16le')))) hit.push('含有使用者或方案名稱');
     }
     if (own && (TEXT.test(rel) || !path.extname(rel))) {
       const text = data.toString('utf8');
       if (SECRET.test(text) || TOKEN.test(text)) hit.push('有像金鑰的字樣');
       if (name?.test(text)) hit.push('含有電腦使用者名稱');
       if ((text.match(EMAIL) || []).some(m => !SAFE_EMAIL.test(m))) hit.push('含有信箱');
-      if (plans.some(p => text.includes(p))) hit.push('含有方案名稱');
+      if (game?.test(text)) hit.push('含有你的 Roblox 編號');
+      const low = text.toLowerCase();
+      if (plans.some(p => low.includes(p))) hit.push('含有方案名稱');
     }
     return hit.map(why => rel + '（' + why + '）');
   };
@@ -289,7 +320,11 @@ class Publisher {
         const sheet = Buffer.from(JSON.stringify({ repo: this.options.repo || REPO, tag: item.tag, time: item.time, zip: name,
           size: fs.statSync(item.zip).size, sha256: await fileSha256(item.zip), electron: process.versions.electron || '' }, null, 1));
         const done = await this.client().publish({ files, tag: item.tag, title: 'TreeFlow ' + item.tag,
-          notes: changed => notesFor(section, s.notesHash, changed), assets: [{ name, file: item.zip }, { name: MANIFEST, data: sheet }] });
+          notes: changed => {
+            const text = notesFor(section, s.notesHash, changed), bad = scanner(this.me())('發布說明.md', Buffer.from('TreeFlow ' + item.tag + '\n' + text));
+            if (bad.length) throw Object.assign(Error('發現不該公開的內容，已停止上傳：' + bad.join('、')), { blocked: true });
+            return text;
+          }, assets: [{ name, file: item.zip }, { name: MANIFEST, data: sheet }] });
         this.save({ queue: this.state().queue.filter(q => q.tag !== item.tag), notesHash: section ? sha('sha1', section) : s.notesHash,
           last: { ok: true, tag: item.tag, url: done.url, at: new Date().toISOString() } });
         fs.rmSync(folder, { recursive: true, force: true });

@@ -501,6 +501,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   const drafts = new Map();
   const LOG_SKIP = /^(\s*|.*心跳.*)$/;
   const providers = ['Claude', 'GPT', 'Gemini', 'Antigravity'];
+  // Gemini 預設收起來，設定打開「顯示 Gemini」才列出
+  const offered = () => providers.filter(p => p !== 'Gemini' || ctx.state.home?.settings?.showGemini === true);
   const logo = p => window.TFLogo ? window.TFLogo.logo(h, p) : h('span', {}, p);
   const aiTitle = p => window.TFLogo ? window.TFLogo.title(p) : p;
   // 「Claude sonnet」畫成圖示加模型名；自動選擇還沒定的照寫文字
@@ -533,7 +535,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   }
   // ---------- 輸入框右下角：今天的 token、主要對話的模型、剩餘額度 ----------
   let chatModel = null, catalog = null, usage = null, usageKey, catalogJob;
-  const loginKeys = { Claude: 'claudeCmd', GPT: 'codexCmd' };
+  const loginKeys = { Claude: 'claudeCmd', GPT: 'codexCmd', Antigravity: 'agyCmd' };
   const fmtTok = n => n == null ? '沒有紀錄' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
   const ringTone = v => !Number.isFinite(v) ? 'unread' : v <= 10 ? 'out' : v <= 25 ? 'low' : '';
   // 圓圈畫用掉多少：剛重置是空圈，走滿一圈就是用完；讀不到回 null，不畫也不寫數字
@@ -560,7 +562,6 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   }
   // 不能選的原因；保留線只擋自動派工，使用者自己選的不擋
   function modelBlock(p) {
-    if (p === 'Antigravity') return '它現在擋不住亂讀亂寫你的檔案，修好才會開放。';
     return needsLogin(p) ? '還沒登入' : '';
   }
   function heldText(p) {
@@ -568,10 +569,11 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     return hit ? hit.reason.replace(p + ' ', '') + '。你可以自己選，自動派工不會用它' + (when(hit.until) ? '，' + when(hit.until) : '') + '。' : '';
   }
   // 模型依系列分組；同系列有多個版本才需要再點一層
-  const FAMILY = { Claude: /opus|sonnet|haiku|fable/, GPT: /[a-z]+$/, Gemini: /flash-lite|flash|pro|auto/ };
+  const FAMILY = { Claude: /opus|sonnet|haiku|fable/, GPT: /[a-z]+$/, Gemini: /flash-lite|flash|pro|auto/, Antigravity: /[a-z]+(?=-(?:x?high|medium|low)$)/ };
   const cap = x => x.replace(/^[a-z]/, c => c.toUpperCase());
   function prettyModel(p, id) {
-    if (!id) return { GPT: '由 Codex 決定', Gemini: '由 Gemini 決定' }[p] || 'Sonnet';
+    if (!id) return { GPT: '由 Codex 決定', Gemini: '由 Gemini 決定', Antigravity: '由反重力決定' }[p] || 'Sonnet';
+    if (p === 'Antigravity') return (catalog?.find(g => g.provider === p)?.models.find(m => m.id === id)?.label || id).replace(/^Gemini /, '');
     const words = id.replace(/^(claude|gpt|gemini)-/, '').replace(/(\d)-(?=\d)/g, '$1.');
     if (p === 'Claude') { const m = /^(opus|sonnet|haiku|fable)(?:-([\d.]+))?$/.exec(words); return m ? cap(m[1]) + (m[2] ? ' ' + m[2] : '') : id; }
     return words.replace(/flash-lite/, 'Flash Lite').split('-').map(cap).join(' ');
@@ -599,20 +601,21 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     const pick = id => { const on = now.provider === p && now.using === id;
       return row('=' + id, [prettyModel(p, id), newest(id) && h('small', {}, '自動用最新版')], '', on ? 'ck' : '', () => settingDef ? pickDefault(p, id) : pickModel(p, id), on); };
     const head = (...title) => button([h('i', { class: 'lt', 'aria-hidden': 'true' }), h('b', {}, title)], modelBack, 'mr bk', { 'data-m': 'back', 'aria-label': '回上一層' });
-    const ais = () => providers.map(x => {
+    const ais = () => offered().map(x => {
       const why = modelBlock(x), low = tightest(x), on = now.provider === x;
-      return go(x, [logo(x), on && h('small', {}, prettyModel(x, now.using))], why ? (needsLogin(x) && x !== 'Antigravity' ? why : '還不能選') : low ? [lineText(low), ring(low.left)] : checked ? '額度讀不到' : '讀取中', on);
+      return go(x, [logo(x), on && h('small', {}, prettyModel(x, now.using))], why ? why : low ? [lineText(low), ring(low.left)] : checked ? '額度讀不到' : '讀取中', on);
     });
     let rows;
     if (p === 'tok') rows = [head('Token 用量'), h('div', { class: 'mo-body' }, h('dl', { class: 'tu' }, cell('這個對話', usage?.talk), cell('今天', usage?.today), cell('本週', usage?.week)),
       h('p', {}, '只算在 TreeFlow 裡用掉的，含快取。本週從星期一算起。'))];
     else if (p && fam) rows = [head(logo(p), h('small', {}, families(p).find(x => x.key === fam)?.name || fam)), ...(families(p).find(x => x.key === fam)?.ids || []).map(pick)];
     else if (p) {
-      const why = modelBlock(p), login = needsLogin(p) && p !== 'Antigravity', list = families(p), today = usage?.providers?.[p]?.today;
+      const why = modelBlock(p), login = needsLogin(p), list = families(p), today = usage?.providers?.[p]?.today;
       const using = now.provider === p && now.using;
       rows = [head(logo(p), settingDef && h('small', {}, '新方案預設')), (why || heldText(p)) && h('p', { class: 'mo-body' }, why || heldText(p)),
+        p === 'Antigravity' && !why && h('p', { class: 'mo-body' }, '它只能聊天和規劃，看不到專案檔案。任務卡還不能派給它。'),
         login && button('去登入', () => { modelPop(false); loginKeys[p] ? ctx.api('localAI:login', loginKeys[p]) : ctx.openSettings('login'); }, 'chip'),
-        ...(why ? [] : list.length ? list.map(x => x.ids.length > 1 ? go(x.key, x.name, x.ids.includes(using) ? prettyModel(p, using) : '', x.ids.includes(using)) : pick(x.ids[0])) : [h('p', { class: 'mo-body' }, '正在讀取模型')]),
+        ...(why ? [] : list.length ? list.map(x => x.ids.length > 1 ? go(x.key, x.name, x.ids.includes(using) ? prettyModel(p, using) : '', x.ids.includes(using)) : pick(x.ids[0])) : catalog ? [pick('')] : [h('p', { class: 'mo-body' }, '正在讀取模型')]),
         using && list.length && !list.some(x => x.ids.includes(using)) ? pick(using) : null, // 自己填過的模型也看得到
         h('p', { class: 'mo-body' }, [...quotaLines(p, true).filter(x => Number.isFinite(x.left)).map(x => lineText(x) + (when(x.reset) ? '（' + when(x.reset) + '）' : '')),
           '今天用 ' + fmtTok(today) + (today == null ? '' : ' token')].join('，'))];
@@ -923,6 +926,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   function blocked(provider) {
     if (!providers.includes(provider)) return '未知供應商';
     if (provider === 'Antigravity') return '讀寫限制修好前先不能用';
+    if (!offered().includes(provider)) return '現在沒有使用 Gemini';
     const a = ctx.state.aiHealth?.find(x => x.provider === provider);
     return a && (a.needsLogin || a.usable === false || /未登入|未安裝|登入失效|滿載/.test(a.status)) ? a.status || '無法使用' : '';
   }
@@ -938,12 +942,12 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   function backForm(c, close) {
     const text = h('textarea', { 'aria-label': '哪裡要改', placeholder: '哪裡要改？想到什麼就寫什麼' });
     const submit = h('button', { class: 'sea-btn pri', disabled: true }, '打回重做');
-    const locked = c.provider === 'Antigravity';
+    const locked = c.provider === 'Antigravity' || c.provider === 'Gemini' && !offered().includes('Gemini');
     // 選中的反白；沒換就是維持原設定
     const old = c.provider || 'Claude';
     let chosen = locked ? '' : old;
     const pick = p => { chosen = p; [...who.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === p))); };
-    const who = h('div', { class: 'picks' }, (providers.includes(old) ? providers : [old, ...providers]).map(p => {
+    const who = h('div', { class: 'picks' }, (providers.includes(old) ? offered() : [old, ...offered()]).map(p => {
       const why = p === old && !locked ? '' : blocked(p);
       return button(providers.includes(p) ? logo(p) : p, () => pick(p), 'pick', { 'data-p': p, disabled: !!why, 'aria-pressed': String(p === chosen),
         title: [aiTitle(p), why || p === old && '原本的'].filter(Boolean).join('，') });
@@ -964,7 +968,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   }
   function chooseAI(c, close) {
     const box = h('div', { class: 'ais' });
-    box.redraw = () => box.replaceChildren(...providers.map(p => {
+    box.redraw = () => box.replaceChildren(...offered().map(p => {
       const reason = [p === actual(c) && '剛剛沒做好', blocked(p)].filter(Boolean).join(' · ');
       return button([logo(p), h('b', {}, h('span', { class: 'sm soft' }, quotaText(p))), reason],
         () => reassign(c, p), '', { disabled: !!reason });
@@ -1867,7 +1871,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   return { render, update, unmount, isOn, displaySettings, openNode,
     resetChat() { messages = []; awaitingReply = false; refreshTimeline(); },
     refreshFile(id) { if (treeOpen && inspecting === id) openInspect(treeIndex().byId.get(id)); },
-    _test: { loadPlans, quotaLines, refreshIdeas, reconcile, groupEntry, groups, visibleReply, reject, reassign, blocked, period, remaining, quotaText, fmtTok, liveView, liveCards, ringTone, tightest, modelBlock, heldText, nextReset, families, prettyModel, ringUsed, setChat: (m, u, c) => { chatModel = m; usage = u; catalog = c; }, setQuota: (q,a) => { quotas=q; agy=a; },
+    _test: { loadPlans, quotaLines, refreshIdeas, reconcile, groupEntry, groups, visibleReply, reject, reassign, blocked, period, remaining, quotaText, fmtTok, liveView, liveCards, ringTone, tightest, modelBlock, heldText, nextReset, families, prettyModel, offered, ringUsed, setChat: (m, u, c) => { chatModel = m; usage = u; catalog = c; }, setQuota: (q,a) => { quotas=q; agy=a; },
       setRefs: r => { refMap = r; }, aiLabels: () => aiLabels(treeIndex()), confirms, pendingQuestion, items,
       layout: w => layout(treeIndex(), w), trays: () => trays, openTo: id => { openBranch = id; }, showAll: id => shown.set(id, 1e6), activeBranch: () => activeBranch(treeIndex()), kidsOf, nodeStates: () => nodeStates(treeIndex()),
       setMessages: m => { messages = m; }, setLogs: l => { logs = l; }, setFilter: f => { filter = f; } } };
