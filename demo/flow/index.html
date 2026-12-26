@@ -138,10 +138,16 @@ code{font:14px/1.6 Consolas,ui-monospace,monospace;color:var(--soft)}pre{margin:
 .pic{width:100%;border-radius:16px;background:#071a35;display:block}.pic g{cursor:pointer}
 @media(max-width:720px){.two{grid-template-columns:1fr}#P>header{padding:10px 12px}#B{padding:8px 12px 30px}.li{gap:10px;padding:10px 12px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#dock{position:absolute;right:16px;bottom:18px;z-index:7;display:flex;align-items:center;gap:2px;padding:6px 10px 6px 6px;border-radius:99px;background:rgba(12,30,60,.94);border:1px solid var(--line);box-shadow:0 16px 44px rgba(0,5,16,.55)}
+#F.m-editing~#dock,#app:has(#P.on) #dock{display:none}
+#dock button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;padding:0 4px;border-radius:99px;position:relative}#dock button:first-child{padding:0 14px 0 10px;margin-right:6px}#dock button:hover{background:rgba(140,185,255,.18)}
+#dock .rg{width:34px;height:34px;transform:rotate(-90deg);fill:none;stroke:rgba(160,195,245,.25);stroke-width:2.2}#dock .rg circle+circle{stroke:#8abaff;stroke-linecap:round}#dock .low circle+circle{stroke:var(--warm)}
+#dock .lo{position:absolute;inset:0;margin:auto;width:16px;height:16px;fill:#edf4ff}#dock .gr{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+@media(max-width:760px){#F:not(.m-editing) .m-dock{left:16px;transform:none}}
 </style>
 </head>
 <body>
-<div id="app"><main id="F"></main><div id="menu" role="menu" hidden></div>
+<div id="app"><main id="F"></main><div id="menu" role="menu" hidden></div><div id="dock"></div>
 <section id="P" aria-label="分頁" inert><header></header><div id="gear" hidden></div><div id="B"></div></section><div id="toast" role="status" hidden></div></div>
 <script>
 'use strict';
@@ -758,6 +764,9 @@ document.querySelector('.plan').onclick=e=>{const m=$('menu');m.hidden=!m.hidden
 $('menu').onclick=e=>{if(e.target.closest('button:not([aria-current])'))toast('這是展示，內容都是範例');$('menu').hidden=true};
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,.plan'))$('menu').hidden=true});
 document.addEventListener('keydown',e=>{if(cur){if(e.key==='Escape'){if(!$('gear').hidden)$('gear').hidden=true;else if(showIdeas){showIdeas=false;paint()}else sub?go(cur):back()}return}if(!e.target.closest?.('.plan,#menu'))M.key(e)});
+// 右下角：設定，和每家 AI 用掉多少額度（範例數字）
+$('dock').innerHTML='<button type="button" data-t="這是展示，設定在真的 TreeFlow 裡"><svg class="gr" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></svg>設定</button>'+[['Claude',35],['GPT',78]].map(([p,u])=>`<button type="button" data-t="${p} 本週用了 ${u}%（範例）" aria-label="${p} 本週用了 ${u}%"><svg class="rg${u>74?' low':''}" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9"/><circle cx="11" cy="11" r="9" pathLength="100" stroke-dasharray="${u} 100"/></svg><svg class="lo" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${LOGO[p]}"/></svg></button>`).join('');
+$('dock').onclick=e=>{const b=e.target.closest('button');if(b)toast(b.dataset.t)};
 addEventListener('resize',()=>M.resize());
 
 </script>
