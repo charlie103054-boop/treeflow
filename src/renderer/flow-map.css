@@ -1,7 +1,6 @@
 /* 流程畫面，全部只作用在 #F 裡 */
 #F{position:absolute;inset:0;z-index:7;visibility:hidden;clip-path:circle(0 at calc(100% - 160px) 38px);background:radial-gradient(75% 60% at 50% 112%,rgba(44,104,184,.6),transparent 78%),linear-gradient(#040a18,#081a38);transition:clip-path .5s cubic-bezier(.6,0,.3,1),visibility 0s .5s;overflow:hidden}
 .pflow #F{visibility:visible;clip-path:circle(150% at calc(100% - 160px) 38px);transition:clip-path .7s cubic-bezier(.45,0,.15,1)}
-.pflow #orb{visibility:hidden}
 #F button{border:0;background:none;padding:0;color:inherit;font:inherit}
 #F svg{display:block}
 .mi{fill:none;stroke:#8d9ab0;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;width:40px;height:40px;flex:none}
@@ -74,6 +73,6 @@
 #F .m-del{color:var(--bad);margin-top:auto;align-self:flex-start;min-height:44px}
 .m-pop{position:absolute;z-index:6;transform:translate(-50%,14px);display:flex;gap:4px;background:#10284d;border:1px solid var(--line);border-radius:99px;padding:5px;box-shadow:0 16px 40px rgba(0,5,16,.6)}
 #F .m-pop button{min-height:40px;padding:0 14px;border-radius:99px;font-size:15px;white-space:nowrap}#F .m-pop button:hover{background:rgba(140,185,255,.18)}#F .m-pop button[aria-pressed=true]{background:var(--ink);color:#0a1c37}#F .m-pop .x{padding:0 11px;color:var(--bad)}
-.fj{display:flex;align-items:center;gap:10px}.fj p{flex:1}.fj .go{flex:none}
+@media(max-width:760px){#F:not(.m-editing) .m-dock{left:16px;transform:none}}
 @media(max-width:700px){.m-d{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:62%}}
 @media(prefers-reduced-motion:reduce){#F,#F *{animation:none!important;transition:none!important}}

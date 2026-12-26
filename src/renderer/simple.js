@@ -349,10 +349,10 @@ window.TFSimple = (() => {
     const code = h('div', { class: 'sm-code' }, '讀取中…');
     const links = h('div', { class: 'sm-inspect-links ends' },
       !virtual && button([$('quote').firstElementChild.cloneNode(true),'問這個'], () => {
-        openTree(false); filter = null; refreshTimeline(); setQuote(n); focusInput();
+        openTree(false, true); filter = null; refreshTimeline(); setQuote(n); focusInput();
       }, 'sea-btn pri'),
       n.type === 'file' && lockButton(n),
-      !virtual && button('看它的開發過程', () => { filter = n.id; openTree(false); refreshTimeline(); }));
+      !virtual && button('看它的開發過程', () => { filter = n.id; openTree(false, true); refreshTimeline(); }));
     const refs = Object.keys(refMap).filter(id => refMap[id].includes(n.id) && idx.byId.has(id));
     const uses = (refMap[n.id] || []).filter(id => idx.byId.has(id));
     const chain = idx.parent.has(n.id) ? chainOf(idx.byId.get(chainTop(idx, n.id))) : [n];
@@ -461,50 +461,37 @@ const CK='<svg class="ic" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>',
 
 const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/></svg>';
 
+  const X = '<svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', BACK = '<svg class="ic" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>流程</span>';
   const shell = `<div id="main">
-<aside id="L" class="side" aria-label="方案"><div>
- <div class="sea-bar"><h2>方案</h2><button class="ib" data-t="L" aria-label="收起左欄"><svg class="ic g" viewBox="0 0 24 24"><path d="M4 6h5M13 6h7M4 12h9M17 12h3M4 18h3M11 18h6"/></svg></button></div>
- <div class="grow" id="plans"></div>
- <button class="sea-btn" id="settings">設定</button>
-</div></aside>
 <main id="C">
  <header>
-  <button class="ib" id="oL" data-t="L" aria-label="打開左欄"><svg class="ic g" viewBox="0 0 24 24"><path d="M4 6h5M13 6h7M4 12h9M17 12h3M4 18h3M11 18h6"/></svg></button>
-  <div style="flex:1;padding-left:8px"><h1 id="ti"></h1><p id="say" role="status"></p></div>
-  <button class="ib" id="oF" aria-label="回到流程" title="回到流程"><svg class="ic g" viewBox="0 0 24 24"><path d="M5 7h5c4 0 3 10 8 10M10 7h8"/><circle cx="5" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="7" r="2.6" fill="currentColor" stroke="none"/><circle cx="19" cy="17" r="2.6" fill="currentColor" stroke="none"/></svg></button>
-  <button class="ib" id="oR" data-t="R" aria-label="打開靈感清單"><svg class="ic g" viewBox="0 0 24 24"><circle cx="13.5" cy="9" r="6"/><circle cx="7.5" cy="19" r="2.4" fill="currentColor" stroke="none"/></svg></button>
+  <button class="to-flow" id="oF">${BACK}</button>
+  <h1>主管 AI</h1>
+  <button type="button" id="mb" aria-expanded="false" aria-controls="mp"></button>
  </header>
  <div id="filter" hidden></div><div id="log" role="log"></div>
  <div id="foot">
-  <div id="thinking" role="status" hidden>AI 正在想… 你可以繼續說</div><div class="sm-preview" hidden></div><form id="box">
-   <div id="quote" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M5 4v7a4 4 0 0 0 4 4h11M15 10l5 5-5 5"/></svg><div><p id="qn"></p><p id="qd" class="soft"></p></div><button type="button" class="ib" id="qx" aria-label="取消引用"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-   <div class="inr"><textarea id="t" data-keep="sm-input" rows="1" aria-label="訊息" placeholder="說說你想做什麼"></textarea><button id="send" aria-label="送出" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
-   <div id="mrow"><button type="button" id="mb" aria-expanded="false" aria-controls="mp"></button></div>
+  <div id="thinking" role="status" hidden>AI 正在想… 你可以繼續說</div><div class="sm-preview" hidden></div>
+  <section id="ip" aria-label="靈感清單" hidden><div id="ideas"></div>
+   <form id="addI"><textarea id="newI" rows="1" aria-label="新靈感" placeholder="記下一個靈感"></textarea><button class="ib" aria-label="加入"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form></section>
+  <form id="box">
+   <div id="quote" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M5 4v7a4 4 0 0 0 4 4h11M15 10l5 5-5 5"/></svg><div><p id="qn"></p><p id="qd" class="soft"></p></div><button type="button" class="ib" id="qx" aria-label="取消引用">${X}</button></div>
+   <div class="inr"><button type="button" class="sea-btn" id="oI" aria-expanded="false" aria-controls="ip">靈感</button><textarea id="t" data-keep="sm-input" rows="1" aria-label="訊息" placeholder="說說你想做什麼"></textarea><button id="send" class="sea-btn pri" disabled>送出</button></div>
   </form>
  </div>
- <div id="live" role="region" aria-label="正在做的事" hidden><span id="cnt" hidden></span></div>
- <div id="mp" role="dialog" aria-label="模型和額度" hidden></div>
 </main>
-<aside id="R" class="side" aria-label="靈感清單"><div>
- <div class="sea-bar"><button class="ib" data-t="R" aria-label="收起右欄"><svg class="ic g" viewBox="0 0 24 24"><circle cx="13.5" cy="9" r="6"/><circle cx="7.5" cy="19" r="2.4" fill="currentColor" stroke="none"/></svg></button><h2>靈感清單</h2></div>
- <div class="grow" id="ideas"></div>
- <form id="addI"><textarea id="newI" rows="1" aria-label="新靈感" placeholder="記下一個靈感"></textarea><button class="ib" aria-label="加入"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form>
-</div></aside>
-<div id="scrim"></div>
 </div>
-<section id="P" aria-label="開發過程" inert><header><h2 id="ph"></h2><button class="ib" id="px" aria-label="關閉"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div id="grid"></div></section>
 <section id="F" aria-label="流程" inert></section>
 <section id="N" aria-label="流程分頁" inert></section>
-<div id="pmenu" role="menu" hidden></div>
+<div id="dock"><button type="button" id="settings"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></svg>設定</button><span id="qs"></span></div>
+<div id="pmenu" role="menu" hidden><div id="plans"></div><hr><button type="button" role="menuitem" data-go="tree">樹狀圖</button><button type="button" role="menuitem" data-go="ideas">靈感清單</button></div>
+<div id="mp" role="dialog" aria-label="模型和額度" hidden></div>
 <section id="T" aria-label="樹狀圖" inert>
- <div id="G"><h2 id="tt"></h2><div id="W"></div>
+ <div id="G"><header><button class="to-flow" id="tx">${BACK}</button><h2 id="tt"></h2></header><div id="W"></div>
   <div id="zoom"><button class="ib z" data-z=".8" aria-label="縮小"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button class="ib z" data-z="1.25" aria-label="放大"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="ib" data-z="0" aria-label="看整棵樹"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div>
   <div id="D" hidden></div></div>
  <div id="V"><input id="find" type="search" aria-label="找節點" placeholder="找節點"><div class="grow" id="ls"></div></div>
-</section>
-<button id="orb" aria-label="展開樹狀圖" aria-expanded="false">
- <svg class="tr" viewBox="0 0 46 46" fill="none" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path class="b" d="M23 41V29"/><path class="b" d="M23 29C23 22 13 24 13 16"/><path class="b" d="M23 29C23 21 23 18 23 9"/><path class="b" d="M23 29C23 22 33 24 33 14"/><path class="b" d="M23 33C23 28 8 32 8 26"/><path class="b" d="M23 33C23 28 38 32 38 25"/><path class="f" pathLength="1" d="M23 41V29C23 22 13 24 13 16"/><path class="f" pathLength="1" d="M23 41V29C23 21 23 18 23 9"/><path class="f" pathLength="1" d="M23 41V29C23 22 33 24 33 14"/><path class="f" pathLength="1" d="M23 41V33C23 28 8 32 8 26"/><path class="f" pathLength="1" d="M23 41V33C23 28 38 32 38 25"/><circle cx="8" cy="25" r="2.6" style="--i:0"/><circle cx="13" cy="15" r="3.6" style="--i:1"/><circle class="k" cx="23" cy="8" r="5" style="--i:2"/><circle cx="33" cy="13" r="3.2" style="--i:3"/><circle cx="38" cy="24" r="4" style="--i:4"/></svg>
- <svg class="x ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+</section>`;
 
   const $ = id => page.querySelector('#' + id);
   const h = (...args) => ctx.h(...args);
@@ -514,7 +501,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   const dot = state => h('span', { class: 'sea-dot ' + state, 'aria-hidden': 'true' });
   const plain = text => String(text || '').replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '');
   const enter = e => e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229;
-  let page, observer, timer, quotaTimer, quote, pending = 0, beat = 0, awaitingReply = false;
+  let page, observer, timer, quotaTimer, quote, pending = 0, awaitingReply = false;
   const drafts = new Map();
   const LOG_SKIP = /^(\s*|.*心跳.*)$/;
   const providers = ['Claude', 'GPT', 'Gemini', 'Antigravity'];
@@ -548,9 +535,10 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   }
   function drawQuota() {
     drawModel();
+    drawDock();
     page.querySelectorAll('.ais').forEach(el => el.redraw());
   }
-  // ---------- 輸入框右下角：今天的 token、主要對話的模型、剩餘額度 ----------
+  // ---------- 右下角：每家 AI 的額度圓圈；主管 AI 分頁右上角：現在用的模型 ----------
   let chatModel = null, catalog = null, usage = null, usageKey, catalogJob;
   const loginKeys = { Claude: 'claudeCmd', GPT: 'codexCmd', Antigravity: 'agyCmd' };
   const fmtTok = n => n == null ? '沒有紀錄' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
@@ -565,12 +553,18 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   const tightest = p => quotaLines(p, true).filter(x => Number.isFinite(x.left)).sort((a, b) => a.left - b.left)[0];
   function drawModel() {
     if (!page || !chatModel) return;
-    const p = chatModel.provider, name = prettyModel(p, chatModel.using), low = tightest(p);
-    const today = usage?.today == null ? '今天還沒有紀錄' : '今天 ' + fmtTok(usage.today) + ' token';
-    $('mb').replaceChildren(h('span', { class: 'tk' }, usage ? today : ''), logo(p), h('span', { class: 'mn' }, name), ring(low?.left));
-    $('mb').title = p + ' ' + quotaLines(p, true).map(x => [lineText(x), when(x.reset)].filter(Boolean).join('，')).join('\n');
-    $('mb').setAttribute('aria-label', today + '，' + aiTitle(p) + ' ' + name + '，' + (low ? lineText(low) : '額度讀不到') + '。點開換模型和看額度');
+    const p = chatModel.provider, name = prettyModel(p, chatModel.using);
+    $('mb').replaceChildren(logo(p), h('span', { class: 'mn' }, name));
+    $('mb').setAttribute('aria-label', '主管 AI 用 ' + aiTitle(p) + ' ' + name + '，點開換模型');
     if (!$('mp').hidden) drawModels();
+  }
+  function drawDock() {
+    if (!page) return;
+    $('qs').replaceChildren(...offered().map(p => {
+      const low = tightest(p), why = modelBlock(p);
+      const text = why || quotaLines(p, true).map(x => [lineText(x), when(x.reset)].filter(Boolean).join('，')).join('\n');
+      return button([ring(why ? null : low?.left), logo(p)], () => modelPop($('mp').hidden || at[0] !== p, false, p), 'dq', { 'data-p': p, title: aiTitle(p) + '\n' + text, 'aria-label': aiTitle(p) + '，' + text });
+    }));
   }
   // 登入狀態讀不到就當可用；Gemini 沒有狀態指令，看它的登入檔在不在
   function needsLogin(p) {
@@ -635,7 +629,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
         ...(why ? [] : list.length ? list.map(x => x.ids.length > 1 ? go(x.key, x.name, x.ids.includes(using) ? prettyModel(p, using) : '', x.ids.includes(using)) : pick(x.ids[0])) : catalog ? [pick('')] : [h('p', { class: 'mo-body' }, '正在讀取模型')]),
         using && list.length && !list.some(x => x.ids.includes(using)) ? pick(using) : null, // 自己填過的模型也看得到
         h('p', { class: 'mo-body' }, [...quotaLines(p, true).filter(x => Number.isFinite(x.left)).map(x => lineText(x) + (when(x.reset) ? '（' + when(x.reset) + '）' : '')),
-          '今天用 ' + fmtTok(today) + (today == null ? '' : ' token')].join('，'))];
+          today == null ? '今天沒有紀錄' : '今天用 ' + fmtTok(today) + ' token'].join('，'))];
     } else if (settingDef) rows = [head('新方案預設用哪個'), ...ais(), h('p', { class: 'mo-body' }, '還沒自己選過模型的方案也會用這個。')];
     else rows = [...ais(), h('hr', {}), row('def', '新方案預設', [logo(chatDef.provider), prettyModel(chatDef.provider, chatDef.model)], 'gt', () => { settingDef = true; drawModels(1); }),
       go('tok', 'Token 用量', usage?.today == null ? '沒有紀錄' : '今天 ' + fmtTok(usage.today))];
@@ -657,19 +651,21 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if (!$('mp').hidden) drawModels(-1);
     } catch {} // api 已顯示原因
   }
-  function modelPop(on, focus = false) {
-    $('mp').hidden = !on;
-    $('mb').setAttribute('aria-expanded', String(!!on));
+  // p 是從右下角哪一家點開的；沒有就是從主管 AI 分頁換模型
+  let popFrom;
+  function modelPop(on, focus = false, p) {
+    const box = $('mp');
+    box.hidden = !on;
+    $('mb').setAttribute('aria-expanded', String(!!on && !p));
     if (on) {
-      const c = $('C').getBoundingClientRect(), b = $('mb').getBoundingClientRect(), edge = Math.max(12, c.right - b.right);
-      Object.assign($('mp').style, { right: edge + 'px', bottom: c.bottom - b.top + 6 + 'px', maxHeight: Math.min(520, b.top - c.top - 18) + 'px', width: Math.min(400, c.width - 24) + 'px' });
-      at = []; settingDef = false;
+      popFrom = p;
+      box.classList.toggle('low', !!p);
+      at = p ? [p] : []; settingDef = false;
       drawModels();
       loadUsage();
       loadCatalog();
       fetchQuota(false);
-    }
-    if (!on && focus) $('mb').focus({ preventScroll: true });
+    } else if (focus) (popFrom ? page.querySelector('.dq[data-p="' + popFrom + '"]') : $('mb'))?.focus({ preventScroll: true });
   }
   function loadCatalog() {
     if (catalog || catalogJob) return;
@@ -693,7 +689,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       chatModel = r;
       modelPop(false);
       drawModel();
-      focusInput();
+      if (!flowOpen) focusInput();
     } catch {} // api 已顯示原因
   }
   let resetTimer;
@@ -736,8 +732,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       box.key = key;
       box.replaceChildren(...rows.map(p => button([
         h('b', {}, p.name), !p.exists && h('span', { class: 'sm' }, '找不到資料夾')
-      ], () => { if (small()) side('L', false); if (p.dir !== loadedFor) ctx.openProject(p.dir); }, 'plan',
-      { title: p.name + '\n' + p.dir, disabled: !p.exists, 'aria-current': String(p.dir === loadedFor) })));
+      ], () => { planMenu(false); if (p.dir !== loadedFor) ctx.openProject(p.dir); }, 'plan',
+      { role: 'menuitem', title: p.name + '\n' + p.dir, disabled: !p.exists, 'aria-current': String(p.dir === loadedFor) })));
       box.scrollTop = top;
     };
     draw(plans);
@@ -747,32 +743,12 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       draw(plans);
     }).catch(() => {});
   }
-  function showPlans() {
-    health();
-    loadPlans();
-    drawQuota();
-    fetchQuota(true);
-    clearInterval(quotaTimer);
-    quotaTimer = setInterval(() => fetchQuota(true), 300000);
+  // 靈感清單：從「靈感」按鈕打開，疊在輸入框上面
+  function ideasPop(on, focus = true) {
+    $('ip').hidden = !on;
+    $('oI').setAttribute('aria-expanded', String(on));
+    if (focus) (on ? $('newI') : $('oI')).focus({ preventScroll: true });
   }
-  const small = () => window.innerWidth < 860;
-  const opened = k => !$(k).classList.contains('shut');
-  function side(k, on, focus = false) {
-    const was = opened(k);
-    if (on && small()) side(k === 'L' ? 'R' : 'L', false);
-    $(k).classList.toggle('shut', !on);
-    if (was !== on) window.TFSea.redraw();
-    $(k).inert = !on;
-    $('o' + k).hidden = on && !small();
-    $('o' + k).setAttribute('aria-expanded', on);
-    if (!small()) localStorage.setItem('tf-side-' + k, String(on)); // 窄視窗的抽屜只是暫時蓋上，不記住
-    const drawer = small() && (opened('L') || opened('R'));
-    $('scrim').classList.toggle('on', drawer);
-    $('C').inert = $('orb').inert = drawer;
-    if (on && !was && k === 'L') showPlans();
-    if (focus) (on ? $(k).querySelector('[data-t]') : $('o' + k)).focus({ preventScroll: true });
-  }
-  function closeSides() { side('L', false); side('R', false); }
   // 從別處跳到樹上的節點；section 是最上層節點裡要打開的那一區
   function openNode(id = project().root.id, section) {
     if (!page || !treeIndex().byId.has(id)) return;
@@ -814,9 +790,11 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     }, 'tick', { role: 'checkbox', 'aria-checked': String(checked), 'aria-label': '確認 ' + label });
   }
   function jumpToAsk(key) {
-    if (small()) closeSides();
+    ideasPop(false, false);
     filter = null;
     refreshTimeline();
+    const ask = confirms().find(a => a.key === key), node = project().flow?.on && ask && askNode(ask);
+    if (node && !talkNode(node)) return openAt(node);
     const el = document.getElementById('sm-ask-' + key);
     el?.scrollIntoView({ block: 'center' });
     el?.querySelector('input,button')?.focus({ preventScroll: true });
@@ -830,6 +808,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if ($('ideas').key === key || dragId) return;
     $('ideas').key = key;
     const left = ideas.filter(i => ['待做','進行中'].includes(i.status)).length;
+    $('oI').textContent = left ? '靈感 ' + left : '靈感';
     const row = i => {
       const checked = confirmed.has(i.id);
       const active = i.status === '進行中';
@@ -1027,10 +1006,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
         q.reason ? expandable('打回', close => backForm(c, close)) : q.no && button(q.no, run(q.onNo))));
   }
 
-  // ---------- 開發過程小視窗：有卡片在跑就自己出現，一張一個 ----------
-  const wins = new Map(), cells = new Map();
-  let liveOpen = false, bigId = null, liveBeat = 0; // 每 0.4 秒看一次
-  const liveCards = () => project().cards.filter(c => status(c).key === 'running');
+  // ---------- 開發過程：流程分頁拿來播正在寫的內容 ----------
   // 顯示程式碼、差異或模型圖；開始驗收後，或還沒動檔案時，改顯示這張卡的紀錄
   function liveView(c, count) {
     const lines = currentLogs(c).filter(l => !LOG_SKIP.test(l.text)), start = Date.parse(lines[0]?.time) || 0;
@@ -1048,110 +1024,32 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       return row;
     }));
   }
-  function makeWin(c, big) {
-    const el = button([h('span', { class: 'wh' }, h('span', { class: 'sea-dot work' }), h('b', {}, c.id + ' ' + c.goal), h('span', { class: 'num' }, '')),
-      h('div', { class: 'wb', 'aria-hidden': 'true' }), big && h('div', { class: 'wf' }, '')],
-    () => big ? growWin(c.id) : openLive(true, wins.size > 2 ? null : c.id), 'win', { 'aria-label': (big ? '放大或縮小：' : '看開發過程：') + c.goal });
-    return el;
-  }
-  function growWin(id) {
-    bigId = bigId === id ? null : id;
-    live();
-    cells.get(id)?.scrollIntoView({ block: 'nearest' });
-  }
-  function paintWin(el, c, big) {
-    const s = phase(c), work = s === 'work', head = el.children[0], body = el.children[1];
-    const dotClass = 'sea-dot ' + s, who = work ? actual(c) : '', label = work ? elapsed([c]) || '' : { done: '做完了', wait: '等你決定', err: '卡住', stop: '已取消' }[s] || '停下來了';
-    if (head.children[0].className !== dotClass) head.children[0].className = dotClass;
-    if (el.label !== who + label) {
-      el.label = who + label;
-      head.children[2].replaceChildren(...(providers.includes(who) ? [logo(who)] : []), label);
-    }
-    el.classList.toggle('ok', !work);
-    const view = liveView(c, big ? (bigId === c.id ? 28 : 13) : 6), key = JSON.stringify(view);
-    if (el.key !== key) {
-      el.key = key;
-      body.className = 'wb ' + view.kind;
-      drawView(body, view);
-    }
-    if (big) {
-      const now = view.file || (work ? '' : label);
-      if (el.children[2].textContent !== now) el.children[2].textContent = now;
-    }
-  }
-  function live() {
-    if (!page) return;
-    const on = liveCards();
-    if (!on.length && !wins.size && !cells.size) { if (!$('live').hidden) { $('live').hidden = true; $('log').classList.remove('room'); } return; }
-    const box = $('live'), all = new Map(project().cards.map(c => [c.id, c]));
-    box.hidden = false;
-    for (const c of on) if (!wins.has(c.id)) { const el = makeWin(c); wins.set(c.id, el); box.append(el); }
-    for (const [id, el] of [...wins]) {
-      const c = all.get(id);
-      if (c) paintWin(el, c);
-      if (on.some(x => x.id === id)) continue;
-      wins.delete(id); // 做完先停一下讓人看到，再收掉
-      setTimeout(() => { el.classList.add('bye'); setTimeout(() => el.remove(), 450); }, 1500);
-    }
-    // 旁邊放不下就縮成一條，擺在輸入框上方，不蓋住輸入框和按鈕
-    const column = $('C').getBoundingClientRect(), input = $('box').getBoundingClientRect(), log = $('log');
-    const tight = column.right - input.right < 272, deck = wins.size > 2 || tight && wins.size > 1, room = tight && wins.size > 0;
-    box.classList.toggle('mini', tight);
-    box.classList.toggle('deck', deck);
-    box.style.right = (tight ? Math.max(12, column.right - input.right) : 14) + 'px';
-    box.style.bottom = (tight ? column.bottom - $('foot').getBoundingClientRect().top + 6 : 14) + 'px';
-    if (log.classList.contains('room') !== room) {
-      const low = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-      log.classList.toggle('room', room);
-      if (low) log.scrollTop = log.scrollHeight;
-    }
-    [...wins.values()].forEach((el, i) => {
-      el.style.setProperty('--i', Math.min(i, 3));
-      el.classList.toggle('back', deck && i > 0);
-      el.classList.toggle('far', deck && i > 3);
-      el.tabIndex = deck && i ? -1 : 0;
-    });
-    $('cnt').hidden = !deck;
-    if (deck && $('cnt').textContent !== wins.size + ' 件') $('cnt').textContent = wins.size + ' 件';
-    if (!liveOpen) return;
-    for (const c of on) if (!cells.has(c.id)) { const el = makeWin(c, true); cells.set(c.id, el); $('grid').append(el); }
-    for (const [id, el] of [...cells]) {
-      const c = all.get(id);
-      if (!c) { el.remove(); cells.delete(id); continue; }
-      el.classList.toggle('big', bigId === id);
-      el.style.order = bigId === id ? -1 : phase(c) === 'work' ? 0 : 1;
-      paintWin(el, c, true);
-    }
-    const title = on.length ? '正在同時做 ' + on.length + ' 件事' : '現在沒有在做的事';
-    if ($('ph').textContent !== title) $('ph').textContent = title;
-  }
-  function openLive(on, id = null) {
-    liveOpen = on;
-    bigId = on ? id : null;
-    page.classList.toggle('plive', on);
-    $('P').inert = !on;
-    $('main').inert = $('orb').inert = on;
-    window.TFSea.pause('live', on);
-    if (on) { live(); $('px').focus({ preventScroll: true }); }
-    else {
-      setTimeout(() => { if (!liveOpen) { cells.forEach(el => el.remove()); cells.clear(); } }, 500);
-      focusInput();
-    }
-  }
-
   // ---------- 流程畫面 ----------
-  let flowOpen = false;
+  let flowOpen = false, liveBeat = 0;
   function openFlow(on, jobId) {
     if (!window.TFFlowMap || on === flowOpen) return;
-    if (small()) closeSides();
+    if (on) openTree(false);
+    ideasPop(false, false);
+    modelPop(false);
     flowOpen = on;
     page.classList.toggle('pflow', on);
-    $('F').inert = !on;
-    $('main').inert = $('orb').inert = on;
-    window.TFSea.pause('flow', on);
+    $('F').inert = $('dock').inert = !on;
+    $('main').inert = on;
     window.TFFlowMap.show(on);
-    if (on) { if (jobId) window.TFFlowMap.focus(jobId); }
-    else focusInput();
+    if (on) { filter = null; if (jobId) window.TFFlowMap.focus(jobId); }
+    else { refreshTimeline(); $('log').scrollTop = $('log').scrollHeight; focusInput(); }
+  }
+  const talkNode = id => ['talk', 'boss'].includes(project().flow?.graph.nodes.find(n => n.id === id)?.t);
+  function openPage(n, el) {
+    if (['talk', 'boss'].includes(n.t)) return openFlow(false);
+    planMenu(false);
+    modelPop(false);
+    $('F').inert = $('dock').inert = true;
+    window.TFPages.open(n, el);
+  }
+  function openAt(id) {
+    openFlow(true);
+    openPage(project().flow.graph.nodes.find(n => n.id === id));
   }
   // 每件要你處理的事放在它所屬的圖示：反問和要不要開始在主管 AI，卡住的在卡住那一步，其他都在「我打勾」
   function askNode(a) {
@@ -1167,12 +1065,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     m.hidden = !on;
     page.querySelector('.m-plan')?.setAttribute('aria-expanded', String(on));
     if (!on) return;
-    const item = (text, fn, attrs = {}) => button(text, () => { planMenu(false); fn(); }, '', { role: 'menuitem', ...attrs });
-    const draw = rows => m.replaceChildren(...rows.map(p => item(p.name + (p.exists === false ? '（找不到資料夾）' : ''), () => { if (p.dir !== loadedFor) ctx.openProject(p.dir); }, { 'aria-current': String(p.dir === loadedFor), disabled: p.exists === false })),
-      h('hr', {}), item('樹狀圖', () => { openFlow(false); openTree(true); }), item('設定', () => ctx.openSettings()));
-    draw(plans.length ? plans : [{ name: project().root.name, dir: loadedFor }]);
-    m.querySelector('button')?.focus({ preventScroll: true });
-    loadPlans().then(() => { if (menuOpen && page && !m.contains(document.activeElement)) draw(plans); else if (menuOpen && page) { draw(plans); m.querySelector('[aria-current=true]')?.focus({ preventScroll: true }); } });
+    loadPlans();
+    (m.querySelector('[aria-current=true]') || m.querySelector('button'))?.focus({ preventScroll: true });
   }
   // 「Claude sonnet」拆成家和模型，畫成圓圈
   const aiPair = c => { const [p, ...rest] = aiName(c).split(' '); return providers.includes(p) ? pretty([p, rest.join(' ')]) : ['', '自動']; };
@@ -1180,12 +1074,6 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   function bindFlow() {
     if (!window.TFFlowMap || !window.TFPages) return;
     const pages = window.TFPages, call = async (...args) => { const r = await ctx.api(...args); if (r?.snapshot) acceptSnapshot(r.snapshot); return r; };
-    const openPage = (n, el) => {
-      if (['talk', 'boss'].includes(n.t)) return openFlow(false);
-      planMenu(false);
-      $('F').inert = true;
-      pages.open(n, el);
-    };
     let asks = [], asksAt = 0;
     const waiting = () => { if (Date.now() - asksAt > 150) { asks = confirms(); asksAt = Date.now(); } return asks; };
     pages.mount($('N'), { project, call, toast: ctx.toast, ai: aiPair, pretty, image: loadImage, openCard: detail, openShot: (rel, label) => openShot({ rel, label }),
@@ -1193,7 +1081,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       testing: c => liveView(c, 1).testing === true, view: id => liveView(project().cards.find(c => c.id === id) || { id }, 60), draw: drawView,
       lastLog: id => { const c = project().cards.find(x => x.id === id); return c ? plain(currentLogs(c).filter(l => !LOG_SKIP.test(l.text)).at(-1)?.text).split(/\r?\n/)[0].slice(0, 80) : ''; },
       asks: n => confirms().filter(a => askNode(a) === n.id), askCard: a => confirmCard(a),
-      closed: () => { $('F').inert = !flowOpen; if (flowOpen) window.TFFlowMap.refresh(); } });
+      closed: () => { $('F').inert = $('dock').inert = !flowOpen; if (flowOpen) window.TFFlowMap.refresh(); } });
     window.TFFlowMap.mount($('F'), { toast: ctx.toast, confirm: ctx.confirmBox, page: openPage, menu: () => planMenu(!menuOpen), openCard: detail, call,
       // 流程自己的工作已經算在圖示上，這裡只補其他要你處理的事
       todo: n => waiting().filter(a => !a.key.startsWith('job-') && askNode(a) === n.id).length,
@@ -1203,6 +1091,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
         return n.t === 'feat' && l.length ? l.map(f => [f.name, pages.ring(f.s, f.ai)]) : n.t === 'code' && l.some(f => f.w.length) ? l.flatMap(f => f.w).filter(w => w.s !== 'done').map(w => [w.name, pages.ring(w.s, w.ai)]) : null; } });
     page.addEventListener('pointerdown', e => { if (menuOpen && !e.target.closest('#pmenu,.m-plan')) planMenu(false); });
     $('oF').onclick = () => openFlow(true);
+    page.querySelector('[data-go=tree]').onclick = () => { planMenu(false); openTree(true); };
+    page.querySelector('[data-go=ideas]').onclick = () => { planMenu(false); openFlow(false); ideasPop(true); };
   }
 
   // 只移動順序改變的節點，資料相同時連 focus、選字與原生 details 都留在原處。
@@ -1388,6 +1278,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
         button([icon(PEN), '編輯'], () => edit(m, el), 'edit')));
     return el;
   }
+  const TROUBLE = /失敗|錯誤|卡住|額度|未登入|未安裝|失效|滿載|暫停|無法|讀不到/;
   function refreshTimeline() {
     if (!page?.isConnected) return;
     const log = $('log'), top = log.scrollTop, bottom = log.scrollHeight - top - log.clientHeight < 40;
@@ -1395,7 +1286,9 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if (filter && !idx.byId.has(filter)) filter = null;
     const hit = c => !filter || cardHits(idx, c, filter);
     const asks = new Map(confirms().map(q => [q.key, q]));
-    const runs = new Map(groups(messages, p).map(g => [g.key,g]));
+    // 照流程跑時，工作都在各個圖示的分頁裡；這裡只留對話。沒照流程跑，或從樹上看某個節點時才列任務卡
+    const cardsHere = !!filter || !p.flow?.on;
+    const runs = new Map(cardsHere ? groups(messages, p).map(g => [g.key,g]) : []);
     function visibleGroup(g) {
       if (!g) return null;
       const rows = g.rows.filter(hit);
@@ -1419,7 +1312,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       } else if (/^之後由 .+回覆$/.test(m.text)) {
         system = null;
         entries.push([key, m, () => h('p', { class: 'changed' }, m.text)]);
-      } else {
+      } else if (cardsHere || TROUBLE.test(m.text)) {
         if (!system) {
           const lines = system = [];
           entries.push([key, lines, () => h('details', { class: 'sm soft notice' },
@@ -1430,17 +1323,9 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       }
       if (group) entries.push(groupEntry(group, asks));
     });
-    // 流程裡正在做的功能：走到哪一站，底下是它派出去的卡
-    if (!filter) for (const j of p.flow?.jobs || []) if (j.status === '進行中') {
-      const node = p.flow.graph.nodes.find(n => n.id === j.at), last = j.log?.at(-1)?.text || '';
-      entries.push(['flow:' + j.id, [j.name, node?.n, last], () => h('div', { class: 'card work' }, h('div', { class: 'in fj' }, dot('work'),
-        h('p', {}, h('b', {}, j.name), h('span', { class: 'sm soft' }, '　' + (node?.n || '') + (last ? '：' + last : ''))), button('看流程', () => openFlow(true, j.id), 'go')))]);
-      const g = visibleGroup(runs.get('job:' + j.id));
-      if (g) entries.push(groupEntry(g, asks));
-    }
     const other = visibleGroup(runs.get('other'));
     if (other) entries.push(groupEntry(other, asks));
-    if (!filter) for (const [key,q] of asks) if (!key.startsWith('card-')) entries.push(['ask:' + key,q,() => confirmCard(q)]);
+    if (!filter) for (const [key,q] of asks) if (cardsHere ? !key.startsWith('card-') : talkNode(askNode(q))) entries.push(['ask:' + key,q,() => confirmCard(q)]);
     if (!entries.length) entries.push(['empty',filter,() => h('div', { class: 'none' },
       h('h2', {}, filter ? '這個節點目前還沒有開發過程。' : '想做什麼？'),
       !filter && h('p', { class: 'soft' }, '說一句就好，AI 會先問清楚，再開始做。'))]);
@@ -1450,39 +1335,17 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       button('顯示全部', () => { filter = null; refreshTimeline(); }, 'small'));
     $('filter').key = filter;
     log.scrollTop = bottom ? log.scrollHeight : top;
-    const n = p.cards.filter(c => status(c).key === 'running').length;
-    const thinking = pending > 0 || awaitingReply;
-    const mood = p.cards.some(c => phase(c) === 'err') ? 'err' : asks.size ? 'wait' : n || thinking ? 'work' : 'calm';
-    $('thinking').hidden = !thinking;
-    $('say').textContent = { err: '有一件事卡住了', wait: '等你決定', work: 'AI 正在做 ' + (n + Number(thinking)) + ' 件事', calm: '現在沒有在做的事' }[mood];
-    page.dataset.s = mood;
-    window.TFSea.setMood(n || thinking ? mood : 'calm');
-    window.TFSea.setEmpty(!messages.length);
-    if (!n && !thinking && page.busy) window.TFSea.clear();
-    page.busy = !!(n || thinking);
+    $('thinking').hidden = !(pending > 0 || awaitingReply);
   }
   function tick() {
-    if (page && !document.hidden && !treeOpen && !flowOpen && performance.now() - liveBeat > 400) { liveBeat = performance.now(); live(); }
+    if (!page || document.hidden) return;
     // 寫好開始驗收不會改快照，要自己看紀錄；程式碼也是一直在變
-    if (page && flowOpen && !document.hidden && performance.now() - liveBeat > 500) { liveBeat = performance.now(); window.TFPages.update(); if (!window.TFPages.on) window.TFFlowMap.refresh(true); }
-    if (!page || liveOpen || flowOpen || document.hidden || treeOpen || ctx.state.sheet) return;
+    if (flowOpen && performance.now() - liveBeat > 500) { liveBeat = performance.now(); window.TFPages.update(); if (!window.TFPages.on) window.TFFlowMap.refresh(true); }
+    if (flowOpen || treeOpen || ctx.state.sheet) return;
     const second = Math.floor(Date.now()/1000);
-    if (page.second !== second) {
-      page.second = second;
-      page.querySelectorAll('.elapsed').forEach(el => el.tick());
-    }
-    const now = performance.now();
-    if (!page.busy || now - beat < 2600 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    beat = now;
-    const L = $('log').getBoundingClientRect();
-    for (const el of page.querySelectorAll('.card.work')) {
-      const b = el.getBoundingClientRect(), y = Math.max(L.top+40, Math.min(L.bottom-20,b.top+b.height/2));
-      if (b.bottom > L.top && b.top < L.bottom) {
-        window.TFSea.drop(b.left+6,y,.8);
-        window.TFSea.drop(b.right-6, Math.min(L.bottom-10,y+50),.5,900);
-      }
-    }
-    if (!$('thinking').hidden) window.TFSea.from($('thinking'), .8);
+    if (page.second === second) return;
+    page.second = second;
+    page.querySelectorAll('.elapsed').forEach(el => el.tick());
   }
   function setQuote(n) {
     quote = n;
@@ -1733,45 +1596,27 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       project().cards.filter(c => n.type === 'root' || c.target === n.id).map(c => [c.id,c.goal,c.status]),
       n.type === 'root' && [project().root.stages, project().root.currentStage, project().specRequests, project().integration?.latest]]);
   }
-  function place() {
-    if (!page) return;
-    if (!treeOpen) {
-      const r = window.innerWidth - $('C').getBoundingClientRect().right + 16;
-      $('orb').style.right = r + 'px';
-      page.style.setProperty('--ox', window.innerWidth-r-29+'px');
-    }
-    page.style.setProperty('--or',Math.hypot(window.innerWidth,window.innerHeight)+'px');
-  }
-  function openTree(on) {
+  // 關掉樹回到流程；從樹上問問題或看過程時留在主管 AI
+  function openTree(on, stay = false) {
     if (on === treeOpen) return;
-    if (small()) closeSides();
-    place();
+    if (on) { window.TFPages?.close?.(); openFlow(false); }
     treeOpen = on;
-    window.TFSea.pause('tree', on);
     page.classList.toggle('open', on);
     $('T').inert = !on;
     $('main').inert = on;
-    $('orb').setAttribute('aria-expanded', on);
-    $('orb').setAttribute('aria-label', on ? '回到對話' : '展開樹狀圖');
-    if (on) {
-      $('orb').style.right = '16px';
-      inspecting = null;
-      $('D').hidden = true;
-      $('find').value = '';
-      loadRefs();
-      openBranch = activeBranch(treeIndex());
-      shown.clear();
-      refreshTree();
-      whole();
-      $('find').focus({ preventScroll: true });
-    } else {
-      place();
-      beat = 0;
-      $('orb').focus();
-    }
+    if (!on) { if (!stay) openFlow(true); return; }
+    inspecting = null;
+    $('D').hidden = true;
+    $('find').value = '';
+    loadRefs();
+    openBranch = activeBranch(treeIndex());
+    shown.clear();
+    refreshTree();
+    whole();
+    $('find').focus({ preventScroll: true });
   }
   function bindTree() {
-    $('orb').onclick = () => openTree(!treeOpen);
+    $('tx').onclick = () => openTree(false);
     $('find').oninput = refreshTree;
     $('zoom').onclick = e => {
       const b = e.target.closest('[data-z]');
@@ -1812,36 +1657,33 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if (e.key === 'Escape') ctx.closeSheet();
       return;
     }
+    if (e.ctrlKey && e.shiftKey && /^Digit[013]$/.test(e.code)) {
+      e.preventDefault();
+      window.TFPages?.close?.();
+      if (e.code === 'Digit1') return openTree(!treeOpen);
+      if (e.code === 'Digit0') return openFlow(true);
+      openTree(false, true);
+      openFlow(false);
+      return ideasPop($('ip').hidden);
+    }
     if (e.key === 'Escape') {
       if (menuOpen) { planMenu(false); page.querySelector('.m-plan')?.focus(); }
+      else if (!$('mp').hidden) at.length > (popFrom ? 1 : 0) || settingDef ? modelBack() : modelPop(false, true);
       else if (window.TFPages?.on) window.TFPages.back();
       else if (flowOpen) window.TFFlowMap.key(e);
-      else if (liveOpen) openLive(false);
-      else if (!$('mp').hidden) at.length || settingDef ? modelBack() : modelPop(false, true);
       else if (treeOpen) { if (inspecting) closeInspect(); else openTree(false); }
-      else if (small()) { const k = opened('L') ? 'L' : 'R'; side(k,false,true); }
+      else if (!$('ip').hidden) ideasPop(false);
+      else openFlow(true);
     }
-    else if (flowOpen) return window.TFPages?.on || menuOpen ? false : window.TFFlowMap.key(e);
-    if (flowOpen) return;
-    if (e.ctrlKey && e.shiftKey && /^Digit[0123]$/.test(e.code)) {
-      e.preventDefault();
-      if (e.code === 'Digit1') return openTree(!treeOpen);
-      openTree(false);
-      if (e.code === 'Digit0') return closeSides();
-      const k = e.code === 'Digit2' ? 'L' : 'R';
-      side(k,!opened(k),true);
-    }
+    else if (flowOpen && !window.TFPages?.on && !menuOpen && $('mp').hidden) window.TFFlowMap.key(e);
   }
   function resize() {
-    if (small() && opened('L') && opened('R')) side('R',false);
-    for (const k of ['L','R']) side(k,opened(k));
-    place();
     if (treeOpen) { refreshTree(); whole(); }
     window.TFFlowMap?.resize();
   }
   function update() {
     if (!page) return;
-    $('ti').textContent = $('tt').textContent = project().root.name;
+    $('tt').textContent = project().root.name;
     refreshTimeline();
     refreshIdeas();
     refreshTree();
@@ -1859,7 +1701,6 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     window.TFFlowMap?.unmount();
     window.TFPages?.unmount();
     menuOpen = false;
-    window.TFSea.pause('flow',false);
     flowOpen = false;
     inputEl = previewEl = null;
     drafts.set(loadedFor, draft);
@@ -1878,14 +1719,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     history.clear();
     imgCache.clear();
     refMap = {};
-    wins.clear();
-    cells.clear();
-    liveOpen = false;
     release = chatModel = usage = null;
-    window.TFSea.clear();
-    window.TFSea.setEmpty(true);
-    window.TFSea.setMood('calm');
-    window.TFSea.pause('tree',false);
+    window.TFSea.pause('plan', false); // 首頁才有鯨魚
   }
   function render(c) {
     ctx = c;
@@ -1896,9 +1731,11 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if (!page.querySelector) return page;
     $('settings').onclick = () => ctx.openSettings();
     $('mb').onclick = () => modelPop($('mp').hidden);
-    $('px').onclick = () => openLive(false);
+    $('oI').onclick = () => ideasPop($('ip').hidden);
+    window.TFSea.pause('plan', true);
+    drawDock();
     window.TFPreview?.init?.(ctx);
-    page.addEventListener('pointerdown', e => { if (!$('mp').hidden && !e.target.closest('#mp,#mb')) modelPop(false); });
+    page.addEventListener('pointerdown', e => { if (!$('mp').hidden && !e.target.closest('#mp,#mb,.dq')) modelPop(false); });
     inputEl = $('t');
     previewEl = page.querySelector('.sm-preview');
     previewEl.hidden = !previewOn;
@@ -1924,11 +1761,6 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       await change('ideas:add', text);
       if (input.value.trim() === text) input.value = '';
     };
-    const sides = small() ? [] : ['L','R'].filter(k => localStorage.getItem('tf-side-' + k) === 'true');
-    for (const k of ['L','R']) $(k).classList.add('shut');
-    for (const k of ['L','R']) side(k,sides.includes(k));
-    page.querySelectorAll('[data-t]').forEach(b => b.onclick = () => side(b.dataset.t,!opened(b.dataset.t),true));
-    $('scrim').onclick = closeSides;
     $('log').addEventListener('load', () => {
       const log = $('log');
       if (log.scrollHeight-log.scrollTop-log.clientHeight < 40) log.scrollTop = log.scrollHeight;
@@ -1953,7 +1785,6 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     };
     let settled;
     observer = new ResizeObserver(() => {
-      place();
       if (!hold) return;
       hold.moving = true;
       settle();
@@ -1975,7 +1806,9 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       loadRelease();
       loadModel();
       pastLogs(owner);
-      if (!opened('L')) health();
+      health();
+      fetchQuota(false);
+      quotaTimer = setInterval(() => fetchQuota(true), 300000);
       ctx.api('chat:messages').then(list => {
         if (owner !== page || !Array.isArray(list)) return;
         const ids = new Set(list.map(m => m.id));
@@ -1988,7 +1821,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   return { render, update, unmount, isOn, displaySettings, openNode,
     resetChat() { messages = []; awaitingReply = false; refreshTimeline(); },
     refreshFile(id) { if (treeOpen && inspecting === id) openInspect(treeIndex().byId.get(id)); },
-    _test: { loadPlans, quotaLines, refreshIdeas, reconcile, groupEntry, groups, visibleReply, reject, reassign, blocked, period, remaining, quotaText, fmtTok, liveView, liveCards, ringTone, tightest, modelBlock, heldText, nextReset, families, prettyModel, offered, ringUsed, setChat: (m, u, c) => { chatModel = m; usage = u; catalog = c; }, setQuota: (q,a) => { quotas=q; agy=a; },
+    _test: { loadPlans, quotaLines, refreshIdeas, reconcile, groupEntry, groups, visibleReply, reject, reassign, blocked, period, remaining, quotaText, fmtTok, liveView, ringTone, tightest, modelBlock, heldText, nextReset, families, prettyModel, offered, ringUsed, setChat: (m, u, c) => { chatModel = m; usage = u; catalog = c; }, setQuota: (q,a) => { quotas=q; agy=a; },
       setRefs: r => { refMap = r; }, aiLabels: () => aiLabels(treeIndex()), confirms, pendingQuestion, items,
       layout: w => layout(treeIndex(), w), trays: () => trays, openTo: id => { openBranch = id; }, showAll: id => shown.set(id, 1e6), activeBranch: () => activeBranch(treeIndex()), kidsOf, nodeStates: () => nodeStates(treeIndex()),
       setMessages: m => { messages = m; }, setLogs: l => { logs = l; }, setFilter: f => { filter = f; } } };
