@@ -31,6 +31,7 @@
 @keyframes n-sp{to{transform:rotate(1turn)}}@keyframes n-gl{50%{opacity:.4}}
 #tree{overflow:auto}#tree svg{display:block;margin:0 auto;width:100%;min-width:600px;max-height:calc(100vh - 130px)}#tree path{stroke-width:2}#tree .lo{fill:#edf4ff;stroke:none}#tree text{fill:var(--ink)}#tree text.n{font-size:14px;fill:var(--soft)}
 #tree .k{cursor:pointer;outline:0}#tree .k:hover rect{stroke:#fff}#tree .k:focus-visible rect{stroke:#fff;stroke-width:3}#tree .pu{animation:n-gl 1.5s ease-in-out infinite}
+#N .n-sort{justify-self:start;margin-top:14px;min-height:44px;padding:0 18px;border-radius:99px;background:rgba(140,185,255,.15)}#N .n-gt small{font-weight:400}
 #N .n-list{display:grid;gap:8px;min-width:0}
 #N .n-li{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:10px 16px;border-radius:16px;background:rgba(4,13,30,.42);min-width:0}#N button.n-li:hover{background:rgba(60,105,175,.4)}
 #N .n-li b{font-weight:500;flex:1;min-width:0;overflow-wrap:anywhere}#N .n-li.n-gt b{font-weight:700}#N .n-li small{display:block;font-size:14px;overflow-wrap:anywhere}#N .n-li>span{min-width:0}

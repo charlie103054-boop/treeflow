@@ -583,11 +583,16 @@ function registerIpc() {
     const all = library.entries(p.tree.dir), q = String(query || '').trim().slice(0, 200);
     return { total: all.length, rows: (q ? library.rank(all, q) : all.slice(-6).reverse()).map(plainFn) };
   });
-  // 函式庫分頁：照功能分組，沒有功能的照樹上的分支
-  handle('flow:libraryAll', () => {
-    const p = need();
+  // 函式庫分頁和重新分類都回傳同一份清單。
+  function libraryAll(p) {
     library.sync(p.tree);
-    return library.grouped(p.tree, p.flow.data.features.map(f => ({ name: f.name, files: p.flow.filesOf(f) }))).map(g => ({ name: g.name, rows: g.rows.map(plainFn) }));
+    return library.grouped(p.tree, p.flow.data.features.map(f => ({ name: f.name, files: p.flow.filesOf(f) }))).map(g => ({ name: g.name, what: g.what || '', rows: g.rows.map(plainFn) }));
+  }
+  handle('flow:libraryAll', () => libraryAll(need()));
+  handle('flow:organize', async () => {
+    const p = need();
+    await p.flow.organize();
+    return libraryAll(p);
   });
   // 卡片跑完由 changed 觸發；定時再看一次，等額度或重開後才接得上
   function flowTick() {
@@ -792,7 +797,7 @@ function registerIpc() {
   handle('aiHealth:get', () => aiHealth.summary());
   handle('refs:regenerate', id => { checkId(id, /^T-\d+$/); return need().runner.regenerateRefs(id); });
   handle('aiHealth:refresh', () => process.env.TREEFLOW_SMOKE ? aiHealth.summary() : aiHealth.refresh({ force: true }));
-  handle('home', () => ({ projects: registry.list(), settings: registry.settings() }));
+  handle('home', () => ({ projects: registry.list(), settings: registry.settings(), packaged: app.isPackaged }));
   handle('project:create', async (name) => {
     if (!name || !name.trim()) throw new Error('請輸入方案名稱');
     const r = await dialog.showOpenDialog(win, {

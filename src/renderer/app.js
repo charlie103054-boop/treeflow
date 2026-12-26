@@ -377,8 +377,8 @@ async function openSettings(focusKey) {
   const amodel = h('input', { value: s.agyModel || '', placeholder: '留空使用 Antigravity 預設模型', list: 'dl-agy-models' });
   const inputs = {claudeCmd:cmd, codexCmd:ccmd, agyCmd:acmd, geminiCmd:gcmd};
   const names = {claudeCmd:'Claude', codexCmd:'Codex', agyCmd:'Antigravity', geminiCmd:'Gemini'};
-  const result = h('div', {class:'local-ai-result', 'aria-live':'polite'});
-  const refresh = h('button', {type:'button', onclick:checkLocal}, '檢查登入');
+  const result = h('div', {class:'settings-message', 'aria-live':'polite'});
+  const refresh = h('button', {type:'button', onclick:checkLocal}, '重新檢查');
   let rows = {};
   const fill = h('button', {type:'button', disabled:true, onclick:()=>{
     for (const [key,input] of Object.entries(inputs)) if (rows[key]?.path) input.value = rows[key].path;
@@ -398,7 +398,7 @@ async function openSettings(focusKey) {
       try {
         await api('localAI:login', key);
         inputs[key].value = rows[key].path;
-        result.textContent = '已開啟「登入 ' + names[key] + '」的 PowerShell 視窗。請在那個視窗完成登入，完成後回來按「檢查登入」。';
+        result.textContent = '已開啟「登入 ' + names[key] + '」的 PowerShell 視窗。請在那個視窗完成登入，完成後回來按「重新檢查」。';
       } catch (e) {
         result.textContent = (e?.message || '無法開啟登入視窗') + '　也可以自己開 PowerShell 執行：' + loginHint(key);
       } finally {
@@ -407,9 +407,15 @@ async function openSettings(focusKey) {
         fill.disabled = !Object.values(rows).some(r=>r.path);
         logins.forEach(entry=>entry.button.disabled = !rows[entry.key]?.path || rows[entry.key].status === '已登入');
       }
-    }},label);
-    button.hidden = key !== 'agyCmd';
+    }, title:label, 'aria-label':label}, '登入');
+    button.hidden = true;
     return {key,button};
+  });
+  const statuses = {};
+  const loginRows = Object.entries(names).map(([key, name]) => {
+    const status = h('span', {}, '未檢查');
+    statuses[key] = status;
+    return h('div', { class: 'settings-login' }, h('span', {}, name), status, logins.find(entry => entry.key === key)?.button);
   });
   let pending = false;
   async function checkLocal() {
@@ -420,22 +426,28 @@ async function openSettings(focusKey) {
     result.textContent = '正在檢查本機標準安裝位置…';
     try {
       rows = await api('localAI:status');
-      result.replaceChildren(...Object.entries(names).map(([key,name])=>{
+      result.textContent = '';
+      for (const [key, status] of Object.entries(statuses)) {
         const r = rows[key];
-        return h('span', {title:r?.path || '', class:r?.status === '已登入' ? 'local-ai-ok' : ''},
-          name + '　' + (r?.status || '未檢查'));
-      }));
+        status.textContent = r?.status || '未檢查';
+        status.title = r?.path || '';
+        status.className = r?.status === '已登入' ? 'local-ai-ok' : 'muted';
+      }
       fill.disabled = !Object.values(rows).some(r=>r.path);
       for (const {key,button} of logins) {
         button.disabled = !rows[key]?.path || rows[key].status === '已登入';
-        button.hidden = key !== 'agyCmd' && button.disabled;
+        button.hidden = button.disabled;
       }
-    } catch { result.textContent = '無法檢查登入，仍可手動輸入指令。'; }
-    finally { pending = false; refresh.disabled = false; }
+    } catch {
+      result.textContent = '無法檢查登入，仍可手動輸入指令。';
+      for (const status of Object.values(statuses)) {
+        status.textContent = '未檢查';
+        status.title = '';
+        status.className = 'muted';
+      }
+      logins.forEach(entry => entry.button.hidden = true);
+    } finally { pending = false; refresh.disabled = false; }
   }
-  const localPanel = h('div', {class:'local-ai-panel'},
-    h('div', {class:'local-ai-buttons'}, h('strong', {}, '本機 AI'), refresh, fill, logins.map(entry=>entry.button)),
-    result, h('div', {class:'hint'}, '檢查標準安裝位置，不派送任務。按「登入」會開一個 PowerShell 視窗讓你自己完成登入。'));
   checkLocal();
   const model = modelSelect(s.defaultProvider, s.defaultModel);
   const dmodel = claudeSelect(s.describeModel, 'haiku');
@@ -467,19 +479,36 @@ async function openSettings(focusKey) {
   const ask = window.TFWorkflow?.askModeField(s);
   const escalation = window.TFWorkflow?.escalationFields(s);
   const quota = window.TFQuota?.settingsFields(s);
-  modal(
+  const display = window.TFSimple.displaySettings(h);
+  const preview = display.pop(); // Markdown 預覽放在「對話與交接」
+  const advanced = focusKey === 'login' || focusKey === 'github' || focusKey === true;
+  function shortToggle(label, summary) {
+    const hint = label.querySelector('.hint');
+    label.title = hint.textContent.trim();
+    hint.textContent = summary;
+    return label;
+  }
+  const dialog = modal(
     '設定',
     h(
       'div',
       { class: 'settings' },
-      state.project && settingsGroup('這個方案', true,
-        fullAutoToggle(), flowToggle(), window.TFChat?.controls(uiCtx()),
-        h('div', { class: 'btns' }, h('button', { onclick: () => { closeModal(); rescanFolder(); } }, '重新掃描資料夾'))),
-      state.project && settingsGroup('方案管理', true,
-        h('div', { class: 'btns' }, h('button', { onclick: () => { closeModal(); goHome(); } }, '新增、匯入或移除方案'))),
-      settingsGroup('顯示', true, ...window.TFSimple.displaySettings(h)),
-      settingsGroup('AI 登入', focusKey === 'login',
-      localPanel,
+      state.project && h('section', {},
+        h('h3', {}, '這個方案'),
+        shortToggle(fullAutoToggle(), '自動派工、驗收並上傳測試版'),
+        shortToggle(flowToggle(), '關閉後用原本的做法'),
+        h('div', { class: 'btns' },
+          h('button', { title: '重新掃描這個方案的資料夾', onclick: () => { closeModal(); rescanFolder(); } }, '重新掃描資料夾'),
+          h('button', { title: '回到首頁切換、新增、匯入或移除方案', onclick: () => { closeModal(); goHome(); } }, '換或新增方案'),
+          h('button', { title: '開啟 Roblox 測試與發布', onclick: () => { closeModal(); window.TFSimple.openNode(undefined, 'Roblox 測試與發布'); } }, '測試與發布'))),
+      h('section', { class: 'settings-display' }, ...display),
+      h('section', {},
+        h('h3', {}, 'AI 登入', refresh),
+        loginRows, result),
+      settingsGroup('進階設定', advanced,
+      settingsGroup('登入細節與指令', focusKey === 'login',
+      fill,
+      h('div', { class: 'hint' }, '檢查標準安裝位置，不派送任務。按「登入」會開一個 PowerShell 視窗讓你自己完成登入。'),
       h('label', {}, 'Claude Code 指令', h('span', { class: 'hint' }, '　在 PowerShell 打 claude 能跑就不用改；不行的話填完整路徑')),
       cmd,
       h('label', {}, 'Claude 長效登入（選填）', '　', tokenStatus),
@@ -491,20 +520,14 @@ async function openSettings(focusKey) {
         token.value = '';
         tokenStatus.textContent = keyLabel(false);
       } }, '清除權杖'),
-      h('div', { class: 'grid2' },
-        h('div', {}, h('label', {}, 'Codex 指令（GPT）', h('span', { class: 'hint' }, '　PowerShell 打 codex 能跑就不用改')), ccmd),
-        h('div', {}, h('label', {}, 'GPT 模型'), cmodel)
-      ),
-      h('div', { class: 'grid2' },
-        h('div', {}, h('label', {}, 'Antigravity 指令（反重力）'), acmd),
-        h('div', {}, h('label', {}, 'Antigravity 模型'), amodel)
-      ),
-      h('div', { class: 'grid2' },
-        h('div', {}, h('label', {}, 'Gemini 指令（CLI）', h('span', { class: 'hint' }, '　Windows 會自動找 gemini.cmd')), gcmd),
-        h('div', {}, h('label', {}, 'Gemini 模型'), gmodel),
-        h('label', { class: 'check' }, showGem, '顯示 Gemini（主對話、換 AI、任務卡都可以選它）')
-      )),
+      h('label', {}, 'Codex 指令（GPT）', h('span', { class: 'hint' }, '　PowerShell 打 codex 能跑就不用改')), ccmd,
+      h('label', {}, 'Antigravity 指令（反重力）'), acmd,
+      h('label', {}, 'Gemini 指令（CLI）', h('span', { class: 'hint' }, '　Windows 會自動找 gemini.cmd')), gcmd,
+      h('label', { class: 'check' }, showGem, '顯示 Gemini（主對話、換 AI、任務卡都可以選它）')),
       settingsGroup('模型', false,
+      h('label', {}, 'GPT 模型'), cmodel,
+      h('label', {}, 'Antigravity 模型'), amodel,
+      h('label', {}, 'Gemini 模型'), gmodel,
       h('div', { class: 'grid2' },
         h('div', {}, h('label', {}, '任務卡預設模型'), model),
         h('div', {}, h('label', {}, '寫檔案說明用的模型'), dmodel)
@@ -516,6 +539,12 @@ async function openSettings(focusKey) {
       h('div', { class: 'hint' }, (MODEL_CATALOG?.groups || []).map((g) => g.title + '：' + g.models.length + ' 個（' + g.source + (g.available ? '' : '，目前未登入') + (g.note ? '，' + g.note : '') + '）').join('　')),
       modelDatalist('GPT', 'dl-gpt-models'), modelDatalist('Gemini', 'dl-gemini-models'), modelDatalist('Antigravity', 'dl-agy-models')),
       settingsGroup('額度', false, quota?.el),
+      settingsGroup('對話與交接', false,
+      preview,
+      state.project && window.TFChat?.controls(uiCtx()),
+      h('label', { class: 'check' }, autoContext, '上下文接近預算時自動交接'),
+      h('label', {}, '單次對話預算（Token）'), contextBudget,
+      h('small', {}, '預估達 75% 時在下一輪換新對話。這是本機估計，與訂閱額度分開計算。')),
       settingsGroup('自動更新', false,
       h('label', { class: 'check', style: 'margin-top:14px' }, autoUpd, '自動更新（開發原始碼有新版且測試通過就自動套用，不用重開）'),
       h('label', { class: 'check' }, autoPackBox, '每次自動更新後打包一份 zip（存到開發資料夾的「打包」，不含金鑰和你的資料）'),
@@ -529,9 +558,6 @@ async function openSettings(focusKey) {
       par,
       h('label', { class: 'check' }, visual, '畫面改動自動截圖驗收'),
       h('label', { class: 'check', style: 'margin-top:14px' }, always, '每張卡都要人類驗收（開啟後由程式強制，沒有你按通過就不算完成）'),
-      h('label', { class: 'check' }, autoContext, '上下文接近預算時自動交接'),
-      h('label', {}, '單次對話預算（Token）'), contextBudget,
-      h('small', {}, '預估達 75% 時在下一輪換新對話。這是本機估計，與訂閱額度分開計算。'),
       ask?.el,
       escalation?.el,
       h('label', { class: 'check' }, renderBox, '建模卡讓 AI 看渲染圖（AI 可要求 Blender 渲染多角度和特寫，看圖後再修改；圖也會出現在開發過程）'),
@@ -568,7 +594,7 @@ async function openSettings(focusKey) {
         await api('secret:clear');
         configured.textContent = '未設定';
         secret.value = '';
-      } }, '清除金鑰'))
+      } }, '清除金鑰')))
     ),
     [
       h('button', { onclick: closeModal }, '取消'),
@@ -637,6 +663,7 @@ async function openSettings(focusKey) {
     ]
   );
   if (focusKey === true) secret.focus();
+  else if (advanced) dialog.querySelector('.settings-body > details[open] > summary').focus();
 }
 
 // ---------- 方案頁 ----------

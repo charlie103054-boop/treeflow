@@ -445,7 +445,7 @@ const fileOf = dir => path.join(dir, '.tree', 'library.json');
 function read(dir) {
   try {
     const d = JSON.parse(fs.readFileSync(fileOf(dir), 'utf8'));
-    if (d && typeof d === 'object' && d.files) return { files: d.files, notes: d.notes || {} };
+    if (d && typeof d === 'object' && d.files) return { files: d.files, notes: d.notes || {}, groups: d.groups };
   } catch {}
   return { files: {}, notes: {} };
 }
@@ -487,11 +487,15 @@ function sync(tree) {
     } else for (const f of fns) added.push(rel + '#' + f.name);
   }
   for (const [rel, f] of Object.entries(old.files)) if (!files[rel]) for (const fn of f.fns) removed.push(rel + '#' + fn.name);
-  const notes = Object.fromEntries(Object.entries(old.notes).filter(([k]) => { const [rel, n] = split(k); return files[rel]?.fns.some(f => f.name === n); }));
-  write(dir, { files, notes });
+  // 函式刪掉時，說明和分類一起清掉，分類規則留著。
+  const keys = new Set();
+  for (const [rel, file] of Object.entries(files)) for (const fn of file.fns) keys.add(rel + '#' + fn.name);
+  const keep = obj => Object.fromEntries(Object.entries(obj).filter(([key]) => keys.has(key)));
+  const groups = old.groups;
+  if (groups) groups.of = keep(groups.of || {});
+  write(dir, { files, notes: keep(old.notes), groups });
   return { added, removed, total: Object.values(files).reduce((n, f) => n + f.fns.length, 0) };
 }
-const split = key => { const i = key.lastIndexOf('#'); return [key.slice(0, i), key.slice(i + 1)]; };
 
 // 相似度用的指紋：連續 5 個符號一組，取雜湊
 function shingles(tokens) {
@@ -518,15 +522,46 @@ function entries(dir, data = read(dir)) {
   return out;
 }
 
-// 畫面用：照功能分組，不屬於任何功能的照樹上的分支。常用的排前面。
+function setGroups(tree, rules, of) {
+  const data = read(tree.dir);
+  data.groups = { rules, of };
+  write(tree.dir, data);
+}
+
+// 新函式跟著同檔案裡函式最多的分類，平手照規則順序。暫放的結果不寫回去。
+function byRules(rows, { rules, of = {} }) {
+  const groups = new Map(rules.map(({ name, what }) => [name, { name, what, rows: [] }]));
+  const counts = new Map(), pending = { name: '還沒分類', what: '', rows: [] };
+  for (const e of rows) {
+    const name = of[e.key];
+    if (!groups.has(name)) continue;
+    if (!counts.has(e.file)) counts.set(e.file, new Map());
+    const votes = counts.get(e.file);
+    votes.set(name, (votes.get(name) || 0) + 1);
+  }
+  const majority = new Map();
+  for (const [file, votes] of counts) {
+    let best = 0;
+    for (const [name, group] of groups) {
+      const n = votes.get(name) || 0;
+      if (n > best) { best = n; majority.set(file, group); }
+    }
+  }
+  for (const e of rows) (groups.get(of[e.key]) || majority.get(e.file) || pending).rows.push(e);
+  return [...groups.values(), pending].filter(g => g.rows.length);
+}
+
+// 沒有分類規則時照舊：先看功能，再看樹上的分支。常用的排前面。
 function grouped(tree, features = []) {
+  const data = read(tree.dir), rows = entries(tree.dir, data);
+  if (data.groups?.rules?.length) return byRules(rows.sort((a, b) => b.usedBy.length - a.usedBy.length), data.groups);
   const owner = new Map(), groups = new Map();
   for (const f of features) for (const file of f.files) if (!owner.has(file)) owner.set(file, f.name);
   for (const n of tree.allFiles()) {
     const rel = String(tree.relOf(tree.absPath(n))).replace(/\\/g, '/');
     if (!owner.has(rel)) owner.set(rel, tree.parentOf(n.id)?.name || '其他');
   }
-  for (const e of entries(tree.dir)) {
+  for (const e of rows) {
     const name = owner.get(e.file) || '其他';
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name).push(e);
@@ -659,4 +694,4 @@ function duplicates(tree, keys) {
   return out;
 }
 
-module.exports = { rules, extract, sync, grouped, entries, annotate, rank, search, searchText, duplicates, features, isCode, line, SURE };
+module.exports = { rules, extract, sync, grouped, setGroups, entries, annotate, rank, search, searchText, duplicates, features, isCode, line, SURE };

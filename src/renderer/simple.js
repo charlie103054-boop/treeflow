@@ -50,14 +50,14 @@ window.TFSimple = (() => {
   }
   function displaySettings(h) {
     const f = font();
-    const slider = (label, key, min, max, step) => h('label', { class: 'sm-font-row' }, h('span', {}, label),
+    const slider = (label, title, key, min, max, step) => h('label', { class: 'sm-font-row', title }, h('span', {}, label),
       h('input', { type: 'range', 'data-font': key, min, max, step, value: f[key], oninput: e => setFont({ [key]: Number(e.target.value) }) }));
     return [
-      h('div', { class: 'sm-pop-title' }, '字體大小 ', h('span', { class: 'sm-font-val muted' }, f.text + 'px・' + Math.round(f.zoom * 100) + '%')),
-      slider('文字（對話、檔案、清單）', 'text', 10, 28, 1),
-      slider('整體介面縮放', 'zoom', 0.6, 2, 0.05),
-      h('div', { class: 'muted sm-pop-tip' }, 'Ctrl+滾輪 / Ctrl+加減：文字大小', h('br'), 'Ctrl+Shift+滾輪：整體縮放　Ctrl+0：還原'),
-      h('button', { class: 'small', onclick: () => setFont(DEF_FONT) }, '還原預設'),
+      h('h3', {}, '顯示'),
+      slider('字體大小', '文字（對話、檔案、清單）　Ctrl+滾輪 / Ctrl+加減', 'text', 10, 28, 1),
+      slider('整體縮放', '整體介面縮放　Ctrl+Shift+滾輪 / Ctrl+Shift+加減', 'zoom', 0.6, 2, 0.05),
+      h('span', { class: 'sm-font-val muted' }, f.text + 'px・' + Math.round(f.zoom * 100) + '%'),
+      h('button', { title: '還原預設（Ctrl+0）', onclick: () => setFont(DEF_FONT) }, '還原'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: previewOn, onchange: e => {
         previewOn = e.target.checked;
         localStorage.setItem('tf-preview', String(previewOn));
@@ -466,25 +466,24 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
 <main id="C">
  <header>
   <button class="to-flow" id="oF">${BACK}</button>
-  <h1>主管 AI</h1>
+  <span class="n-ic" id="bi"></span><h1>主管 AI</h1>
   <button type="button" id="mb" aria-expanded="false" aria-controls="mp"></button>
  </header>
  <div id="filter" hidden></div><div id="log" role="log"></div>
  <div id="foot">
   <div id="thinking" role="status" hidden>AI 正在想… 你可以繼續說</div><div class="sm-preview" hidden></div>
-  <section id="ip" aria-label="靈感清單" hidden><div id="ideas"></div>
-   <form id="addI"><textarea id="newI" rows="1" aria-label="新靈感" placeholder="記下一個靈感"></textarea><button class="ib" aria-label="加入"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form></section>
+  <div class="talk"><section id="ip" aria-label="靈感清單" hidden><div id="ideas"></div><form id="addI"><textarea id="newI" rows="1" aria-label="新靈感" placeholder="記下一個靈感，按 Enter"></textarea></form></section>
   <form id="box">
    <div id="quote" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M5 4v7a4 4 0 0 0 4 4h11M15 10l5 5-5 5"/></svg><div><p id="qn"></p><p id="qd" class="soft"></p></div><button type="button" class="ib" id="qx" aria-label="取消引用">${X}</button></div>
-   <div class="inr"><button type="button" class="sea-btn" id="oI" aria-expanded="false" aria-controls="ip">靈感</button><textarea id="t" data-keep="sm-input" rows="1" aria-label="訊息" placeholder="說說你想做什麼"></textarea><button id="send" class="sea-btn pri" disabled>送出</button></div>
-  </form>
+   <div class="inr"><button type="button" class="sea-btn" id="oI" aria-expanded="false" aria-controls="ip">靈感</button><textarea id="t" data-keep="sm-input" rows="1" aria-label="說出你想做什麼" placeholder="說出你想做什麼"></textarea><button id="send" class="sea-btn pri" disabled>送出</button></div>
+  </form></div>
  </div>
 </main>
 </div>
 <section id="F" aria-label="流程" inert></section>
 <section id="N" aria-label="流程分頁" inert></section>
 <div id="dock"><button type="button" id="settings"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></svg>設定</button><span id="qs"></span></div>
-<div id="pmenu" role="menu" hidden><div id="plans"></div><hr><button type="button" role="menuitem" data-go="tree">樹狀圖</button><button type="button" role="menuitem" data-go="ideas">靈感清單</button></div>
+<div id="pmenu" role="menu" hidden><div id="plans"></div></div>
 <div id="mp" role="dialog" aria-label="模型和額度" hidden></div>
 <section id="T" aria-label="樹狀圖" inert>
  <div id="G"><header><button class="to-flow" id="tx">${BACK}</button><h2 id="tt"></h2></header><div id="W"></div>
@@ -543,12 +542,19 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   const loginKeys = { Claude: 'claudeCmd', GPT: 'codexCmd', Antigravity: 'agyCmd' };
   const fmtTok = n => n == null ? '沒有紀錄' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
   const ringTone = v => !Number.isFinite(v) ? 'unread' : v <= 10 ? 'out' : v <= 25 ? 'low' : '';
-  // 圓圈畫用掉多少：剛重置是空圈，走滿一圈就是用完；讀不到回 null，不畫也不寫數字
-  const ringUsed = left => Number.isFinite(left) ? Math.max(0, Math.min(100, 100 - left)) : null;
-  const ring = left => h('span', { class: 'ring ' + ringTone(left), html: '<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9"/>' +
-    (ringUsed(left) ? '<circle cx="11" cy="11" r="9" pathLength="100" stroke-dasharray="' + ringUsed(left) + ' 100"/>' : '') + '</svg>' });
+  // 圓圈畫剩多少：上半圈是 5 小時、下半圈是每週；讀不到只留底色
+  const arc = left => Number.isFinite(left) ? Math.max(0, Math.min(100, left)) : null;
+  const ring = p => h('span', { class: 'ring', html: '<svg viewBox="0 0 22 22" aria-hidden="true">' + [['h5', 'M2.200 9.100A9 9 0 0 1 19.800 9.100'], ['week', 'M2.200 12.900A9 9 0 0 0 19.800 12.900']].map(([k, d]) => {
+    const left = p && quotaLeft(p)[k]?.left;
+    return '<path d="' + d + '"/>' + (arc(left) ? '<path class="on ' + ringTone(left) + '" d="' + d + '" pathLength="100" stroke-dasharray="' + arc(left) + ' 200"/>' : '');
+  }).join('') + '</svg>' });
+  // 每家各取 5 小時和每週剩最少的那一份
+  function quotaLeft(p) {
+    const least = w => quotaLines(p, true).filter(x => Number.isFinite(x.left) && x.label.startsWith(w)).sort((a, b) => a.left - b.left)[0];
+    return { h5: least('5 小時'), week: least('本週') };
+  }
   const when = t => Number.isFinite(Date.parse(t)) ? new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' 重置' : '';
-  const lineText = x => (x.label.replace('剩下', '') || '額度') + (Number.isFinite(x.left) ? '用了 ' + percent(ringUsed(x.left)) : checked ? '讀不到' : '讀取中');
+  const lineText = x => (x.label.replace('剩下', '') || '額度') + (Number.isFinite(x.left) ? '剩 ' + percent(x.left) : checked ? '讀不到' : '讀取中');
   // 圓環看剩最少的那一種
   const tightest = p => quotaLines(p, true).filter(x => Number.isFinite(x.left)).sort((a, b) => a.left - b.left)[0];
   function drawModel() {
@@ -561,9 +567,9 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   function drawDock() {
     if (!page) return;
     $('qs').replaceChildren(...offered().map(p => {
-      const low = tightest(p), why = modelBlock(p);
+      const why = modelBlock(p);
       const text = why || quotaLines(p, true).map(x => [lineText(x), when(x.reset)].filter(Boolean).join('，')).join('\n');
-      return button([ring(why ? null : low?.left), logo(p)], () => modelPop($('mp').hidden || at[0] !== p, false, p), 'dq', { 'data-p': p, title: aiTitle(p) + '\n' + text, 'aria-label': aiTitle(p) + '，' + text });
+      return button([ring(why ? null : p), logo(p)], () => modelPop($('mp').hidden || popFrom !== p, false, p), 'dq', { 'data-p': p, title: aiTitle(p) + '\n' + text, 'aria-label': aiTitle(p) + '，' + text });
     }));
   }
   // 登入狀態讀不到就當可用；Gemini 沒有狀態指令，看它的登入檔在不在
@@ -603,6 +609,15 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   const newest = id => /^(opus|sonnet|haiku|fable|pro|flash|flash-lite)$/.test(id);
   // 一層層點：AI → 系列 → 版本。at 是目前走到哪裡，settingDef 表示正在選新方案預設
   let at = [], settingDef = false, chatDef = { provider: 'Claude', model: 'sonnet' };
+  // 右下角點開：只列額度，不選模型
+  function quotaRows(p) {
+    const why = modelBlock(p), left = quotaLeft(p), today = usage?.providers?.[p]?.today;
+    const row = (name, x) => h('div', { class: 'qr' }, h('span', {}, name, x && when(x.reset) && h('small', {}, when(x.reset))), h('b', {}, x ? '剩 ' + percent(x.left) : checked ? '讀不到' : '讀取中'));
+    return [h('div', { class: 'qh' }, logo(p), aiTitle(p)),
+      ...(why ? [h('p', { class: 'mo-body' }, why), button('去登入', () => { modelPop(false); loginKeys[p] ? ctx.api('localAI:login', loginKeys[p]) : ctx.openSettings('login'); }, 'chip')]
+        : [row('5 小時額度', left.h5), row('每週額度', left.week)]),
+      h('div', { class: 'qr' }, h('span', {}, '今天用量'), h('b', {}, today == null ? '沒有紀錄' : fmtTok(today) + ' token')), heldText(p) && h('p', { class: 'mo-body soft' }, heldText(p))];
+  }
   function drawModels(dir) {
     const box = $('mp'), focus = document.activeElement?.closest?.('#mp') && document.activeElement.dataset.m;
     const [p, fam] = at, now = settingDef ? { provider: chatDef.provider, using: chatDef.model } : chatModel;
@@ -614,10 +629,11 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     const head = (...title) => button([h('i', { class: 'lt', 'aria-hidden': 'true' }), h('b', {}, title)], modelBack, 'mr bk', { 'data-m': 'back', 'aria-label': '回上一層' });
     const ais = () => offered().map(x => {
       const why = modelBlock(x), low = tightest(x), on = now.provider === x;
-      return go(x, [logo(x), on && h('small', {}, prettyModel(x, now.using))], why ? why : low ? [lineText(low), ring(low.left)] : checked ? '額度讀不到' : '讀取中', on);
+      return go(x, [logo(x), on && h('small', {}, prettyModel(x, now.using))], why ? why : low ? [lineText(low), ring(x)] : checked ? '額度讀不到' : '讀取中', on);
     });
     let rows;
-    if (p === 'tok') rows = [head('Token 用量'), h('div', { class: 'mo-body' }, h('dl', { class: 'tu' }, cell('這個對話', usage?.talk), cell('今天', usage?.today), cell('本週', usage?.week)),
+    if (popFrom) rows = quotaRows(popFrom);
+    else if (p === 'tok') rows = [head('Token 用量'), h('div', { class: 'mo-body' }, h('dl', { class: 'tu' }, cell('這個對話', usage?.talk), cell('今天', usage?.today), cell('本週', usage?.week)),
       h('p', {}, '只算在 TreeFlow 裡用掉的，含快取。本週從星期一算起。'))];
     else if (p && fam) rows = [head(logo(p), h('small', {}, families(p).find(x => x.key === fam)?.name || fam)), ...(families(p).find(x => x.key === fam)?.ids || []).map(pick)];
     else if (p) {
@@ -660,7 +676,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if (on) {
       popFrom = p;
       box.classList.toggle('low', !!p);
-      at = p ? [p] : []; settingDef = false;
+      at = []; settingDef = false;
       drawModels();
       loadUsage();
       loadCatalog();
@@ -813,28 +829,27 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       const checked = confirmed.has(i.id);
       const active = i.status === '進行中';
       const jump = i.status === '等你決定' ? 'idea-' + i.id : i.status === '等你看圖' ? 'card-' + i.reviewCard : '';
-      const label = [h('p', {}, i.text.split('\n')[0]), h('p', { class: 'sm soft' }, i.status === '完成' && !checked ? '做完了，等你打勾' : i.status, jump && i.question)];
+      const label = [h('p', {}, i.text.split('\n')[0]), i.status === '待做' ? null : h('p', { class: 'sm soft' }, i.status === '完成' && !checked ? '做完了，等你打勾' : i.status, jump && i.question)];
       return h('div', { class: 'idea', draggable: String(!active), title: i.text + '\n拖曳可以排順序',
         ondragstart: e => { dragId = i.id; e.dataTransfer.effectAllowed = 'move'; },
         ondragend: () => { dragId = null; refreshIdeas(); },
         ondragover: e => { if (dragId && dragId !== i.id) { e.preventDefault(); e.currentTarget.classList.add('drop'); } },
         ondragleave: e => e.currentTarget.classList.remove('drop'),
         ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove('drop'); if (dragId && dragId !== i.id) change('ideas:move', dragId, project().root.ideas.findIndex(x => x.id === i.id)); }
-      }, i.status === '完成' ? confirmButton({ idea: i.id }, checked, i.text) : dot(active ? 'work' : jump ? 'wait' : 'todo'),
+      }, i.status === '完成' ? confirmButton({ idea: i.id }, checked, i.text) : i.status === '待做' ? null : dot(active ? 'work' : jump ? 'wait' : 'todo'),
       jump ? button(label, () => jumpToAsk(jump), 'jump') : h('div', {}, label),
       i.status === '待做' && button('現在做', () => runIdeas(i.id), 'go'),
       !active && button(icon('<svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'),
         () => change('ideas:remove', i.id), 'ib', { 'aria-label': '刪除 ' + i.id }));
     };
-    $('ideas').replaceChildren(h('div', {}, '剩 ' + left + ' 件 ',
-      (left || running) ? button(running ? '暫停' : '依序做', () => running ? change('ideas:run', false) : runIdeas()) : null),
-      ...ideas.filter(i => !confirmed.has(i.id)).map(row),
+    $('ideas').replaceChildren(...ideas.filter(i => !confirmed.has(i.id)).map(row),
+      ...(showConfirmed ? ideas.filter(i => confirmed.has(i.id)).map(row) : []),
+      ...(left || running || confirmed.size ? [h('div', { class: 'ends' }, left ? h('span', { class: 'sm soft' }, '剩 ' + left + ' 件') : null,
+        left || running ? button(running ? '暫停' : '依序做', () => running ? change('ideas:run', false) : runIdeas(), 'go') : null)] : []),
       ...(confirmed.size ? [button(showConfirmed ? '收起已確認的' : '已確認 ' + confirmed.size + ' 件', () => {
         showConfirmed = !showConfirmed;
         refreshIdeas();
-      }, 'sea-btn', { 'aria-expanded': String(showConfirmed) })] : []),
-      ...(showConfirmed ? ideas.filter(i => confirmed.has(i.id)).map(row) : []),
-      h('div', { class: 'sm soft' }, '發布給玩家只有你能按', button('前往測試與發布', openRelease, 'go')));
+      }, 'go', { 'aria-expanded': String(showConfirmed) })] : []));
   }
 
   const human = m => m.role === 'user' && !['系統','靈感清單','AI 試玩'].includes(m.from);
@@ -1082,7 +1097,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       lastLog: id => { const c = project().cards.find(x => x.id === id); return c ? plain(currentLogs(c).filter(l => !LOG_SKIP.test(l.text)).at(-1)?.text).split(/\r?\n/)[0].slice(0, 80) : ''; },
       asks: n => confirms().filter(a => askNode(a) === n.id), askCard: a => confirmCard(a),
       closed: () => { $('F').inert = $('dock').inert = !flowOpen; if (flowOpen) window.TFFlowMap.refresh(); } });
-    window.TFFlowMap.mount($('F'), { toast: ctx.toast, confirm: ctx.confirmBox, page: openPage, menu: () => planMenu(!menuOpen), openCard: detail, call,
+    window.TFFlowMap.mount($('F'), { toast: ctx.toast, confirm: ctx.confirmBox, page: openPage, fixed: () => ctx.state.home?.packaged === true, menu: () => planMenu(!menuOpen), openCard: detail, call,
       // 流程自己的工作已經算在圖示上，這裡只補其他要你處理的事
       todo: n => waiting().filter(a => !a.key.startsWith('job-') && askNode(a) === n.id).length,
       busy: () => pages.features().filter(f => f.id === 'other').flatMap(f => f.w).filter(w => ['write', 'test'].includes(w.s)).length,
@@ -1091,8 +1106,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
         return n.t === 'feat' && l.length ? l.map(f => [f.name, pages.ring(f.s, f.ai)]) : n.t === 'code' && l.some(f => f.w.length) ? l.flatMap(f => f.w).filter(w => w.s !== 'done').map(w => [w.name, pages.ring(w.s, w.ai)]) : null; } });
     page.addEventListener('pointerdown', e => { if (menuOpen && !e.target.closest('#pmenu,.m-plan')) planMenu(false); });
     $('oF').onclick = () => openFlow(true);
-    page.querySelector('[data-go=tree]').onclick = () => { planMenu(false); openTree(true); };
-    page.querySelector('[data-go=ideas]').onclick = () => { planMenu(false); openFlow(false); ideasPop(true); };
+    $('bi').innerHTML = window.TFFlowMap.ic('boss');
   }
 
   // 只移動順序改變的節點，資料相同時連 focus、選字與原生 details 都留在原處。
@@ -1351,11 +1365,11 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     quote = n;
     $('quote').hidden = !n;
     if (n) { $('qn').textContent = n.name; $('qd').textContent = n.description || ''; }
-    inputEl.placeholder = n ? '問問這個節點，或說要怎麼改' : '說說你想做什麼';
+    inputEl.placeholder = n ? '問問這個節點，或說要怎麼改' : '說出你想做什麼';
   }
   function fitInput() {
     draft = inputEl.value;
-    inputEl.style.height = '44px';
+    inputEl.style.height = '52px';
     inputEl.style.height = Math.min(160,inputEl.scrollHeight) + 'px';
     $('send').disabled = !draft.trim();
     updatePreview();
@@ -1657,18 +1671,14 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if (e.key === 'Escape') ctx.closeSheet();
       return;
     }
-    if (e.ctrlKey && e.shiftKey && /^Digit[013]$/.test(e.code)) {
+    if (e.ctrlKey && e.shiftKey && e.code === 'Digit0') {
       e.preventDefault();
       window.TFPages?.close?.();
-      if (e.code === 'Digit1') return openTree(!treeOpen);
-      if (e.code === 'Digit0') return openFlow(true);
-      openTree(false, true);
-      openFlow(false);
-      return ideasPop($('ip').hidden);
+      return openFlow(true);
     }
     if (e.key === 'Escape') {
       if (menuOpen) { planMenu(false); page.querySelector('.m-plan')?.focus(); }
-      else if (!$('mp').hidden) at.length > (popFrom ? 1 : 0) || settingDef ? modelBack() : modelPop(false, true);
+      else if (!$('mp').hidden) at.length || settingDef ? modelBack() : modelPop(false, true);
       else if (window.TFPages?.on) window.TFPages.back();
       else if (flowOpen) window.TFFlowMap.key(e);
       else if (treeOpen) { if (inspecting) closeInspect(); else openTree(false); }
@@ -1821,7 +1831,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   return { render, update, unmount, isOn, displaySettings, openNode,
     resetChat() { messages = []; awaitingReply = false; refreshTimeline(); },
     refreshFile(id) { if (treeOpen && inspecting === id) openInspect(treeIndex().byId.get(id)); },
-    _test: { loadPlans, quotaLines, refreshIdeas, reconcile, groupEntry, groups, visibleReply, reject, reassign, blocked, period, remaining, quotaText, fmtTok, liveView, ringTone, tightest, modelBlock, heldText, nextReset, families, prettyModel, offered, ringUsed, setChat: (m, u, c) => { chatModel = m; usage = u; catalog = c; }, setQuota: (q,a) => { quotas=q; agy=a; },
+    _test: { loadPlans, quotaLines, refreshIdeas, reconcile, groupEntry, groups, visibleReply, reject, reassign, blocked, period, remaining, quotaText, fmtTok, liveView, ringTone, tightest, modelBlock, heldText, nextReset, families, prettyModel, offered, arc, quotaLeft, setChat: (m, u, c) => { chatModel = m; usage = u; catalog = c; }, setQuota: (q,a) => { quotas=q; agy=a; },
       setRefs: r => { refMap = r; }, aiLabels: () => aiLabels(treeIndex()), confirms, pendingQuestion, items,
       layout: w => layout(treeIndex(), w), trays: () => trays, openTo: id => { openBranch = id; }, showAll: id => shown.set(id, 1e6), activeBranch: () => activeBranch(treeIndex()), kidsOf, nodeStates: () => nodeStates(treeIndex()),
       setMessages: m => { messages = m; }, setLogs: l => { logs = l; }, setFilter: f => { filter = f; } } };

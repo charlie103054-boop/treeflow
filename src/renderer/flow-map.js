@@ -388,7 +388,7 @@ window.TFFlowMap = (() => {
   }
 
   return { ic,
-    mount(el, tools) { root = el; io = tools; root.innerHTML = SHELL; editing = false; root.classList.remove('m-editing'); S = flow = null; sel = null; hist = []; fitted = false; open = false; found = null; query = ''; bind(); },
+    mount(el, tools) { root = el; io = tools; root.innerHTML = SHELL; editing = false; root.classList.remove('m-editing'); root.classList.toggle('m-fixed', !!io.fixed?.()); S = flow = null; sel = null; hist = []; fitted = false; open = false; found = null; query = ''; bind(); },
     unmount() { clearTimeout(saveTimer); if (saveTimer) io.call('flow:save', S).catch(() => {}); saveTimer = null; root = null; open = false; pointers.clear(); act = null; },
     update(next) {
       if (!root || !next) return;
@@ -412,7 +412,8 @@ window.TFFlowMap = (() => {
     },
     // 對話裡點「看流程」直接打開那個功能所在的分頁
     focus(jobId) { const j = live().find(x => x.id === jobId), n = j && by[at(j)]; if (n && !['talk', 'boss'].includes(n.t)) io.page(n, nodeEl(n.id)); },
-    edit(id) { edit(true); pick(id); nodeEl(id)?.focus({ preventScroll: true }); },
+    // 正式版不改流程，只開這個圖示的設定
+    edit(id) { if (!io.fixed?.()) edit(true); pick(id); nodeEl(id)?.focus({ preventScroll: true }); },
     // 圓圈的狀態變了才重畫，免得轉圈一直從頭開始
     refresh(quiet) {
       if (!open || act || !S) return;

@@ -61,7 +61,7 @@ window.TFPages = (() => {
   const wCard = w => `<${w.card ? 'button type="button"' : 'div'} class="n-sc ${w.s === 'done' ? 'off' : ''}" data-k="${esc(w.key)}" ${w.card ? `data-a="card" data-v="${esc(w.card)}"` : ''} style="--c:${ST[w.s][1]}"><b>${esc(w.name)}</b><p>${esc(w.what)}</p>${foot(w.s, w.ai)}</${w.card ? 'button' : 'div'}>`;
   const coders = f => f.w.length ? `<div class="n-gr">${f.w.map(wCard).join('')}</div>` : none('還在想要分給哪些檔案。');
 
-  let root = null, io, cur = null, sub = '', who = '', see = '', query = '', lib = null, found = null, asking = 0, drawn = '', askKey = '', opened = '', openGroup = '', data = [], files = new Map(), traf = 0;
+  let root = null, io, cur = null, sub = '', who = '', see = '', query = '', lib = null, found = null, asking = 0, sorting = false, drawn = '', askKey = '', opened = '', openGroup = '', data = [], files = new Map(), traf = 0;
   const q = s => root.querySelector(s);
 
   // ---------- 分發：樹狀圖。點開一個，其他自動收成小格；太多就分段，高度固定不會一直長大 ----------
@@ -153,7 +153,16 @@ window.TFPages = (() => {
     if (query.trim()) return !found ? '' : found.length ? `<div class="n-list">${found.map(fnRow).join('')}</div>` : none('沒有這個函式。寫代碼 AI 會寫好，自動加進來。');
     if (!lib) return '';
     if (!lib.length) return none('還沒有函式。AI 寫好就會自動出現。');
-    return `<div class="n-list">${lib.map(g => `<button type="button" class="n-li n-gt" data-a="group" data-v="${esc(g.name)}" aria-expanded="${openGroup === g.name}"><b>${esc(g.name)}</b><span class="soft">${g.rows.length} 個</span></button>${openGroup === g.name ? `<div class="n-in-g n-list">${g.rows.map(fnRow).join('')}</div>` : ''}`).join('')}</div>`;
+    const sort = `<button type="button" class="sea-btn n-sort" data-a="sort" ${sorting ? 'disabled' : ''}>${sorting ? 'AI 正在分類，約一兩分鐘' : '讓 AI 重新分類'}</button>`;
+    return `<div class="n-list">${lib.map(g => `<button type="button" class="n-li n-gt" data-a="group" data-v="${esc(g.name)}" aria-expanded="${openGroup === g.name}"><b>${esc(g.name)}${g.what ? `<small class="soft">${esc(g.what)}</small>` : ''}</b><span class="soft">${g.rows.length} 個</span></button>${openGroup === g.name ? `<div class="n-in-g n-list">${g.rows.map(fnRow).join('')}</div>` : ''}`).join('')}</div>${sort}`;
+  }
+  // 請 AI 定分類規則再歸類；離開這頁也會做完
+  async function sortLib() {
+    if (sorting) return;
+    sorting = true; paint();
+    try { const r = await io.call('flow:organize'); if (r) { lib = r; openGroup = ''; io.toast?.('分好類了'); } } catch {} // call 已顯示原因
+    sorting = false;
+    if (root) { drawn = ' '; if (cur) paint(); }
   }
   async function loadLib() {
     const n = ++asking, text = query.trim();
@@ -270,6 +279,7 @@ window.TFPages = (() => {
     const a = b.dataset.a, v = b.dataset.v;
     if (a === 'back') return back();
     if (a === 'gear') { const id = cur.id; close(); return window.TFFlowMap.edit(id); }
+    if (a === 'sort') return sortLib();
     if (a === 'sub') { sub = v; paint(); q('.n-scroll').scrollTop = 0; return; }
     if (a === 'card') return io.openCard(v);
     if (a === 'shot') return io.openShot(v, b.querySelector('img').alt);
