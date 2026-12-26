@@ -446,7 +446,7 @@ class Chat extends EventEmitter {
       for (const c of all) lines.push(this.cardLine(c));
       const logs = this.recentLogs(all);
       if (logs.length) lines.push('', '【最近完成或卡住的卡】', ...logs);
-      lines.push('', `【自動派工】${this.settings.autoDispatch ? '開' : '關'}`, '');
+      lines.push('', ...(this.flow?.enabled ? [] : [`【自動派工】${this.settings.autoDispatch ? '開' : '關'}`]), '');
       return lines.join('\n');
     };
     const cap = Math.min(20000, Math.floor(context.budget(this.settings) * 0.38));
@@ -463,7 +463,7 @@ class Chat extends EventEmitter {
       '【介面摘要索引】', context.clip(this.summaryIndex(40).join('\n'), Math.floor(cap * .16)),
       '【最近結果】', context.clip(this.recentLogs(all).join('\n'), Math.floor(cap * .12)),
       '（已精簡，可用 Read 核對 project.tree.json 與 .tree/cards/<卡號>.yaml）',
-      '【自動派工】' + (this.settings.autoDispatch ? '開' : '關'),
+      ...(this.flow?.enabled ? [] : ['【自動派工】' + (this.settings.autoDispatch ? '開' : '關')]),
     ].join('\n');
   }
 
@@ -782,7 +782,7 @@ class Chat extends EventEmitter {
     let errors = [].concat(reasons);
     for (let n = 0; errors.length && n < RETRIES; n++) {
       const text = `上一則有 ${errors.length} 個地方被擋下：\n${errors.map(e => '- ' + e).join('\n')}\n` +
-        (this.flow?.enabled ? '請照「功能」區塊的格式改寫，只重提被擋下的部分。' : '請照任務卡規範改寫，只重提被擋下的部分。送出前逐條核對：目標最多 30 字、完成條件最多 3 條且每條最多 25 字（指令放「驗收指令」，說明放「細節」）。');
+        (this.flow?.enabled ? '請用 ```功能 區塊改寫，每筆的鍵是「名稱、做什麼、完成條件、種類」，只重提被擋下的部分。' : '請照任務卡規範改寫，只重提被擋下的部分。送出前逐條核對：目標最多 30 字、完成條件最多 3 條且每條最多 25 字（指令放「驗收指令」，說明放「細節」）。');
       let reply;
       try {
         reply = await this.runWithFallback(this.header(text) + '\n【本輪訊息】\n' + text, own && this.picked().chosen);

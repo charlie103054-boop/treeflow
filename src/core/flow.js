@@ -201,7 +201,7 @@ class Flow extends EventEmitter {
     const y = YAML.parse(body), rows = Array.isArray(y) ? y : y?.功能 ? list(y.功能) : [y];
     const plan = rows.map(r => {
       if (!r || typeof r !== 'object') throw Error('功能區塊格式錯誤，每個功能要有「名稱」「做什麼」');
-      const name = cut(r.名稱, 20), goal = text(r.做什麼, 1500).trim();
+      const name = cut(r.名稱, 20), goal = text(r.做什麼 ?? r.目標 ?? r.內容, 1500).trim(); // AI 常把鍵寫成「目標」，意思一樣就收
       if (!name || !goal) throw Error('每個功能要有「名稱」和「做什麼」');
       const kinds = list(r.種類).map(String).filter(k => KINDS.includes(k));
       let f = null;
@@ -576,12 +576,19 @@ class Flow extends EventEmitter {
 
   // ---- 要不要品味：看做出來的是什麼 ----
   doPick(j, node) {
-    const kinds = kindsOf(this.jobFiles(j), j.kinds), hit = kinds.filter(k => TASTE.includes(k) && (node.kinds || TASTE).includes(k));
+    // 遊戲腳本畫出來的畫面 AI 看不到，也沒有成品圖：不浪費一次品味測試，打勾時請使用者自己進遊戲看
+    j.unseen = !this.images(j).length && this.jobFiles(j).some(rel => this.drawsGui(rel));
+    const kinds = kindsOf(this.jobFiles(j), j.kinds).filter(k => !(j.unseen && k === '介面')), hit = kinds.filter(k => TASTE.includes(k) && (node.kinds || TASTE).includes(k));
     j.found = kinds; j.media = this.media(j);
-    this.say(j, hit.length ? '有' + hit.join('、') + '，要品味測試' : '是' + kinds.join('、') + '，不用品味測試');
+    this.say(j, !hit.length && j.unseen ? '是遊戲裡的畫面，AI 看不到，留給你自己看' : hit.length ? '有' + hit.join('、') + '，要品味測試' : '是' + kinds.join('、') + '，不用品味測試');
     return hit.length ? 'yes' : 'no';
   }
 
+  drawsGui(rel) {
+    const abs = path.resolve(this.tree.dir, rel);
+    if (!/\.luau?$/i.test(rel) || priv.isPrivate(this.tree.dir, abs)) return false;
+    try { return /["'](?:ScreenGui|BillboardGui|SurfaceGui|TextLabel|ImageLabel|TextButton|ImageButton)["']/.test(fs.readFileSync(abs, 'utf8')); } catch { return false; }
+  }
   images(j) {
     const out = [], add = (rel, label) => { const abs = path.resolve(this.tree.dir, rel); if (/\.(?:png|jpe?g|webp|gif)$/i.test(abs) && inScopeDir(this.tree.dir, abs) && fs.existsSync(abs) && !out.some(i => i.rel === rel)) out.push({ rel, abs, label }); };
     for (const rel of this.jobFiles(j)) if (!priv.isPrivate(this.tree.dir, path.resolve(this.tree.dir, rel))) add(rel, path.basename(rel));
@@ -649,7 +656,7 @@ class Flow extends EventEmitter {
     j.status = '等你打勾';
     j.media = this.media(j);
     j.shots = j.media.filter(m => m.kind !== '音效').map(({ rel, label }) => ({ rel, label }));
-    j.ask = [kindsOf(this.jobFiles(j), j.kinds).includes('手感') && '手感要你自己試：操作順不順、力道和節奏對不對。',
+    j.ask = [j.unseen && '畫面上的東西要你進遊戲看：位置、大小、字清不清楚。', kindsOf(this.jobFiles(j), j.kinds).includes('手感') && '手感要你自己試：操作順不順、力道和節奏對不對。',
       j.taste?.result === '無法判斷' && 'AI 沒辦法判斷好不好看，請你自己看：' + j.taste.reason].filter(Boolean).join('\n');
     this.say(j, '做好了，等你打勾');
     this.emit('say', '「' + (this.feature(j.feature)?.name || '') + '」做好了，等你打勾。');
@@ -766,6 +773,7 @@ const RULES = (name, features, askMode = true) => [
   '開新功能前先看下面有沒有同一個功能：有就加「接續: F-001」，交給原本那個 AI 改，不要另開一個。很像但真的不同，加「不同: 一句原因」。',
   '使用者一次說了好幾個不相干的想法時，用 ```加入靈感 區塊（一行一項）拆開放進靈感清單。',
   '【已經有的功能】\n' + (features.length ? features.map(f => f.id + ' ' + f.name + '：' + f.desc).join('\n') : '（還沒有）'),
+  '前面的對話可能出現過「任務卡」「階段」「派工」這些舊做法，現在都停用了：不要用那些區塊，也不要叫使用者說「好」才派，只用 ```功能 區塊，他按確認就會開始。',
   '一律用繁體中文回答。',
 ].join('\n');
 
