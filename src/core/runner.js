@@ -76,7 +76,7 @@ const { isAuthError } = require('./chat');
 const { isOverload } = require('./ai-health');
 const REF_PICK = '參考圖要用這組嗎（回答「用這組」或「重生」）';
 const { describeFile } = require('./describe');
-const { summaryOf } = require('./summary');
+const taskCatalog = require('./task-catalog');
 const { codexModelArgs } = require('./models');
 const { findCodex, isolationArgs, runCodex, describeCodexEvent, walkDirs, prepareWorkspace, resumeDraft, settleWorkspace } = require('./codex');
 const { findAgy, agyArgs } = require('./local-ai');
@@ -661,7 +661,7 @@ class Runner extends EventEmitter {
     }
     const size = require('./choose').tier({ lines, goalLength: card.goal.length, uses: card.uses?.length || 0,
       writes: writes.files.length, integrationFailure: card.integrationFailure });
-    return { level, ext, ...size };
+    return { level, ext, category: auto.category(card), ...size };
   }
 
   async selectAuto(card, writes) {
@@ -670,7 +670,7 @@ class Runner extends EventEmitter {
     const data = await auto.snapshot(this.tree, this.settings);
     const settings = card.integrationFailure ? { ...this.settings, autoEscalate: true } : this.settings;
     return auto.pick({ ...data, card: this.taskInfo(card, writes), settings, health: this.health || null,
-      experience: require('./model-test').experienceRows(this.tree) });
+      experience: require('./model-test').experienceRows(this.tree, this.cards) });
   }
 
   checkAuto(card, writes) {
@@ -926,7 +926,7 @@ class Runner extends EventEmitter {
     const coding = inFlow || !!this.flow && !this.modelCard(card, { write: writeAbs, writeDirs }) && writesCode(this.tree, writeAbs, writeDirs);
     const siblings = fileTarget && !inFlow ? this.tree.ownFiles(branch.id).map((f) => this.tree.absPath(f)) : [];
     const references = [...card.read.filter((e) => branchRef(e) !== null), ...card.ref, ...siblings];
-    let catalog = this.catalog(writeAbs, references, readAbs);
+    let catalog = this.catalog(writeAbs, references, readAbs, 120, card);
     let memoryText = '';
     if (fileTarget) {
       try {
@@ -944,7 +944,7 @@ class Runner extends EventEmitter {
     const tier = task?.tier;
     if (choice) card = { ...card, provider: choice.provider, model: choice.model };
     else if (tier && !card.model && ['Claude', 'GPT'].includes(card.provider)) {
-      const selected = auto.forTask(card.provider, task, require('./model-test').experienceRows(this.tree), this.settings);
+      const selected = auto.forTask(card.provider, task, require('./model-test').experienceRows(this.tree, this.cards), this.settings);
       card = { ...card, model: selected.model };
       this.log(cardId, 'info', '自動選擇 ' + card.provider + ' ' + (card.model || '預設') + '，' + selected.why);
     }
@@ -1021,8 +1021,17 @@ class Runner extends EventEmitter {
     let viewImages = 0, gptImages = [];
     const lastReject = [...card.attempts].reverse().find((a) => a.type === '人類退回');
     let checkpoint = handoff.load(this.tree.dir, cardId);
+    const impactReport = () => {
+      if (!coding || !this.flow?.impact) return '';
+      const files = [...scope.write];
+      if (fileTarget) files.push(this.tree.absPath(target));
+      return this.flow.impact(files,[card.goal,card.details,...(card.criteria||[])].join(' '));
+    };
     const buildPrompt = () => [
       handoff.prompt(checkpoint),
+      require('./lessons').request,
+      ...(this.settings.compactDelivery !== false && fileTarget && /\.(lua|luau|js|ts)$/i.test(target.name) && !renderOn
+        ? ['【簡短交件】直接執行，不播報過程、不重貼程式或卡片。改動摘要限一行。保留要求的記憶、教訓、驗收證據和完成度。未測要註明，受阻寫具體原因。需要查詢或指定格式時照原規則。'] : []),
       planPrompt(this.plan.root, false, grants),
       ...(isIsolated ? [RULES.replace('你沒有命令列工具，不能編譯或執行程式。', '你在一個隔離的工作資料夾裡，只有可寫清單的檔案會被系統帶回去，其他變動都會被丟掉。不要上網。')] : []),
       ...(skill.manual ? ['【分支技能手冊】', skill.manual] : []),
@@ -1049,7 +1058,7 @@ class Runner extends EventEmitter {
         `你對這個檔案的記憶：\n${memoryText || '（目前沒有記憶）'}`,
         '最後的回覆請用「三個反引號記憶」圍欄區塊（語言標記是「記憶」）寫下值得記住的事，例如：\n' + FENCE + '記憶\n要記住的內容\n' + FENCE,
       ] : []),
-      ...(coding ? ['', this.flow.promptFor(cardId)] : []),
+      ...(coding ? ['', impactReport(), this.flow.promptFor(cardId)] : []),
       ...(renderOn ? ['', renderViews.instructions(renderState.limit, renderState.res)] : []),
       ...(refShots[0]?.part ? ['', '【你負責的部件】參考圖畫的是整體，你只負責其中這個部件：' + refShots[0].part + '。尺寸、位置、風格要和參考圖裡的整體一致，才能和其他部件拼起來。', '整體描述：' + refShots[0].whole] : []),
       ...(refShots.length ? ['', '【參考圖】建模前已依目標生成參考圖，請照著做，比例和細節以參考圖為準' + (provider === 'GPT' ? '（圖片已附在訊息中）' : provider === 'Claude' ? '（請先用 Read 打開每張圖）' : '') + '：',
@@ -1088,6 +1097,14 @@ class Runner extends EventEmitter {
     let runs = 0;
     let lastReply = '';
     const draft = slot.retro = { cardId, branchId: branch.id, retries: 0, failures: [], restored: [], lesson: '' };
+    const previousLearning = card.attempts.at(-1)?.learning;
+    if (previousLearning && checkpoint) {
+      draft.notes = [...(previousLearning.notes || [])];
+      draft.evidence = (previousLearning.evidence || []).map(e=>({...e}));
+      draft.providers = [...(previousLearning.providers || [])];
+      draft.lesson = draft.notes.at(-1)?.text || '';
+    }
+    const priorRuns = previousLearning && checkpoint ? previousLearning.runs || 0 : 0;
     const settings = this.settings;
     const enabled = settings.autoEscalate !== false;
     const current = () => ({ provider, model: modelName === '預設' ? '' : modelName });
@@ -1244,7 +1261,8 @@ class Runner extends EventEmitter {
       runs++;
       stageRuns++;
       draft.retries = runs - 1;
-      draft.lesson = '';
+      draft.providers = [...new Set([...(draft.providers || []),provider])];
+      // Keep earlier attempts across provider changes.
       const detail = { run: runs, provider, model: modelName, ok: false, reason: '停止' };
       runsDetail.push(detail);
       this.log(cardId, 'info', `第 ${runs} 次執行（${provider} ${modelName}）`);
@@ -1363,7 +1381,7 @@ class Runner extends EventEmitter {
           scope.excludeFiles = retry.excludeFiles;
           grants.length = 0;
           fs.writeFileSync(scopePath, JSON.stringify(scope, null, 1));
-          catalog = this.catalog(scope.write, references, readAbs);
+          catalog = this.catalog(scope.write, references, readAbs, 120, card);
           cardPrompt = buildPrompt();
           prompt = cardPrompt;
         }
@@ -1413,7 +1431,11 @@ class Runner extends EventEmitter {
         this.log(cardId, 'error', detail.reason);
         break;
       }
-      draft.lesson = lessonOf(lastReply);
+      const takeaway = lessonOf(lastReply);
+      if(takeaway){
+        draft.lesson = priv.mask(this.tree.dir,takeaway).slice(0,600);
+        require('./lessons').note(draft,provider,draft.lesson,priorRuns+runs);
+      }
       if (scope.violations.length) {
         const cmd = scope.violations.map(file =>
           (specLocked(scope, file) ? '規格已鎖定：' : '技能黑名單禁止修改：') + file).join('、');
@@ -1428,6 +1450,14 @@ class Runner extends EventEmitter {
       if (res.timedOut && slot.staged?.length) saveProgress('逾時，已保留隔離草稿');
       if (!res.ok) {
         // 到保留線：這一輪不算失敗，回到迴圈開頭換家或存進度等重置
+        if (res.accountChanged && sessionId) {
+          saveProgress('帳戶切換，沿用目前檔案進度');
+          sessionId = null;
+          stageRuns--; runs--; calls--;
+          runsDetail.pop();
+          prompt = cardPrompt = buildPrompt();
+          continue;
+        }
         if (res.quota) {
           this.log(cardId, 'info', res.error);
           runsDetail.pop();
@@ -1574,6 +1604,7 @@ class Runner extends EventEmitter {
           if (result.結果 === '不通過') lastChecks.push({ cmd: '截圖驗收', ok: false, output, visual: true });
         }
       }
+      require('./lessons').observe(draft,lastChecks,provider,priorRuns+runs);
       for (const check of lastChecks) {
         if (!check.ok) draft.failures.push({ cmd: redact(check.cmd), output: check.errorHead ?? excerpt(check.output) });
       }
@@ -1715,8 +1746,11 @@ class Runner extends EventEmitter {
       }),
     };
     const attempt = {
-      ...(status === '驗收中' && (draft.retries || draft.failures.length || draft.restored.length) ? { retro: draft } : {}),
+      ...(status === '驗收中' && (draft.notes?.length || draft.retries || draft.failures.length || draft.restored.length) ? { retro: draft } : {}),
       type: slot.stopped || waitingQuota ? '交接' : '執行',
+      ...((slot.stopped || waitingQuota) && (draft.notes?.length || draft.evidence?.length) && {
+        learning: { notes:draft.notes||[], evidence:draft.evidence||[], providers:draft.providers||[], runs:priorRuns+runs }
+      }),
       ...(waitingQuota && { reason: checkpoint.reason, until: checkpoint.until }),
       ...(checkpoint && { handoff: checkpoint }),
       time: new Date().toISOString(),
@@ -1762,6 +1796,8 @@ class Runner extends EventEmitter {
         cardId,
         level,
         ext,
+        category: auto.category(original),
+        pendingReview: status === '驗收中',
         ...stage,
       })).join('\n') + '\n'
     );
@@ -1785,32 +1821,7 @@ class Runner extends EventEmitter {
   }
 
   // 介面摘要目錄：可寫範圍（agent 需要時才讀全文）＋參考檔（只能看摘要）。由程式直接放進提示。
-  catalog(writeAbs, refEntries, fullAbs = [], max = 120) {
-    const skip = new Set(fullAbs.map(norm));
-    const items = [];
-    for (const abs of writeAbs) if (!skip.has(norm(abs))) { skip.add(norm(abs)); items.push({ abs, tag: '可寫' }); }
-    if (refEntries.length) {
-      for (const abs of this.expand(refEntries).files) {
-        if (!skip.has(norm(abs))) { skip.add(norm(abs)); items.push({ abs, tag: '參考' }); }
-      }
-    }
-    if (!items.length) return '';
-    const lines = [
-      '',
-      '介面摘要目錄（程式自動產生，不是原始碼）：',
-      '- 先看摘要決定要動哪些檔案，只讀你真的需要的「可寫」檔案全文，不要逐一打開。',
-      '- 「參考」檔只能看摘要、不能讀也不能改，照摘要裡的函式名稱與參數使用。',
-    ];
-    items.sort((a,b) => Number(b.tag === '參考') - Number(a.tag === '參考'));
-    items.forEach(({ abs, tag }, i) => {
-      const node = this.tree.findFileByAbs(abs);
-      const rel = this.tree.relOf(abs);
-      const text = i < max ? summaryOf(this.tree.dir, abs, { description: node?.description || '' }) : null;
-      if (text) lines.push('', `## [${tag}] ${rel}`, text.split('\n').slice(1).join('\n').trim());
-      else lines.push(`- [${tag}] ${rel}${node?.description ? ' — ' + node.description : fs.existsSync(abs) ? '' : '（新檔，尚未存在）'}`);
-    });
-    return context.clip(lines.join('\n'), Math.min(24000, Math.floor(context.budget(this.settings) * 0.35)));
-  }
+  catalog(...args) { return taskCatalog(this, ...args); }
 
   attachNewFiles(cardId, target, writes, existing) {
     const { files: writeAbs, dirs, branches } = writes;
@@ -2219,7 +2230,7 @@ function retryPrompt(checks) {
   return [
     '驗收沒有通過。以下是失敗的驗收指令與輸出：',
     ...checks.filter(r => !r.ok).map(r => `$ ${r.cmd}\n${r.output}`),
-    '請修正後再交件。回覆最後請用以下教訓區塊寫一句這次學到什麼。\n```教訓\n這次學到的教訓\n```',
+    '請修正後再交件。回覆最後請用以下教訓區塊，每項一句話。\n```教訓\n問題：…\n解法：[選擇適用分類] …\n驗證：…\n```',
   ].join('\n\n');
 }
 

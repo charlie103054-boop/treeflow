@@ -215,6 +215,7 @@ window.TFPages = (() => {
     const list = body.querySelector('.n-list') || body;
     for (const e of was.values()) { e.classList.add('ok'); e.removeAttribute('data-k'); list.append(e); e.animate([{ opacity: 1 }, { opacity: 1, offset: .5 }, { opacity: 0, transform: 'translateX(40px)' }], { duration: 1300 }).onfinish = () => e.remove(); }
   }
+  let ixMode = 'feat', ixQuery = '', ixPage=0, ixFilter='全部';
   function paint() {
     if (!root || !cur) return;
     const n = node();
@@ -229,7 +230,12 @@ window.TFPages = (() => {
       askKey = key;
       top.replaceChildren(...(asks.length ? asks.map(io.askCard) : n.t === 'ok' ? [Object.assign(document.createElement('p'), { className: 'n-none soft', textContent: '現在沒有要你看的。' })] : []));
     }
-    const html = V[n.t](), body = q('.n-body');
+    const indexed = !f && ['feat','file'].includes(n.t) && window.TFIndex;
+    const find = q('.n-find');
+    find.hidden = n.t !== 'lib' && (!indexed || ixMode === 'live');
+    find.placeholder = indexed ? '搜尋功能、檔案、任務卡號或目標' : '用平常的話找，例如：把東西存起來';
+    find.setAttribute('aria-label',indexed ? '搜尋方案樹' : '找函式');
+    const html = indexed ? window.TFIndex.render(io.project(),ixMode,ixQuery,ixPage,ixFilter) + (ixMode === 'live' ? V[n.t]() : '') : V[n.t](), body = q('.n-body');
     if (html !== drawn) {
       drawn = html;
       swap(body, html);
@@ -254,6 +260,9 @@ window.TFPages = (() => {
   function open(n, el) {
     const r = el?.getBoundingClientRect();
     if (r) { root.style.setProperty('--x', r.left + r.width / 2 + 'px'); root.style.setProperty('--y', r.top + r.height / 2 + 'px'); }
+    clearTimeout(wait); asking++;
+    ixQuery = ''; ixPage=0; ixFilter='全部';
+    ixMode = n.ixStart || (n.t === 'file' ? (writing().length ? 'live' : 'file') : (alive(data).length ? 'live' : 'feat'));
     cur = n; sub = ''; drawn = askKey = ' '; query = ''; found = null; TP.clear();
     q('.n-ic').innerHTML = window.TFFlowMap.ic(n.t);
     q('.n-gear').hidden = !['feat', 'code', 'taste', 'test', 'ai'].includes(n.t);
@@ -278,6 +287,22 @@ window.TFPages = (() => {
     if (!b || !root.contains(b)) return;
     const a = b.dataset.a, v = b.dataset.v;
     if (a === 'back') return back();
+    if (a === 'ixFile') return io.openNode(v);
+    if (a === 'ixMark') {
+      const [i,value]=v.split('|');
+      if(!window.TFIndex.record(io.project(),Number(i),value)) io.toast('試玩紀錄未儲存');
+      paint(); return;
+    }
+    if(a==='ixFilter'||a==='ixPage'){
+      if(a==='ixFilter'){ixFilter=v;ixPage=0;}else ixPage=Number(v);
+      paint(); q('.n-scroll').scrollTop=0; return;
+    }
+    if (a === 'ixMode' || a === 'ixFeature' || a==='ixImpact') {
+      ixPage=0; ixFilter='全部';
+      ixMode = a === 'ixMode' ? v : 'feat';
+      q('.n-find').value = ixQuery = a !== 'ixMode' ? v : '';
+      paint(); q('.n-scroll').scrollTop = 0; return;
+    }
     if (a === 'gear') { const id = cur.id; close(); return window.TFFlowMap.edit(id); }
     if (a === 'sort') return sortLib();
     if (a === 'sub') { sub = v; paint(); q('.n-scroll').scrollTop = 0; return; }
@@ -312,7 +337,9 @@ window.TFPages = (() => {
 <div class="n-scroll"><div class="n-in"><input type="search" class="n-find" aria-label="找函式" placeholder="用平常的話找，例如：把東西存起來" hidden><div class="n-asks"></div><div class="n-body"></div></div></div>`;
       root.onclick = click;
       root.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('g[data-a]')) { e.preventDefault(); click(e); } };
-      q('.n-find').oninput = e => { query = e.target.value; if (!query.trim()) paint(); clearTimeout(wait); wait = setTimeout(loadLib, 180); };
+      q('.n-find').oninput = e => {
+        if (cur?.t !== 'lib') { ixPage=0; ixQuery = e.target.value; paint(); return; }
+        query = e.target.value; if (!query.trim()) paint(); clearTimeout(wait); wait = setTimeout(loadLib, 180); };
     },
     unmount() { silence(); clearTimeout(wait); cancelAnimationFrame(traf); root = null; cur = null; files.clear(); },
     open, close, back, update, beat, features: () => data,

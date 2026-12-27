@@ -28,7 +28,7 @@ function samples(file) {
 
 function addSample(file, sample) {
   const rows = samples(file);
-  const last = rows.findLast(row => row.provider === sample.provider);
+  const last = rows.findLast(row => row.provider === sample.provider && (row.account || 'default') === (sample.account || 'default'));
   if (last && last.h5 === sample.h5 && last.week === sample.week) return;
   rows.push(sample);
   fs.writeFileSync(file, rows.slice(-500).map(row => JSON.stringify(row)).join('\n') + '\n');

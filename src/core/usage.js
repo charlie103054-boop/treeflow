@@ -57,15 +57,16 @@ function claudeRun(result, events) {
 
 // Claude 接續舊對話時，回報的美元是整段對話的累計，要減掉先前的才是這一次的。
 const claudeCosts = new Map();
-function claudeCost(session, reported, dir) {
+function claudeCost(session, reported, dir, account = 'default') {
   if (!session || !reported) return reported;
-  let before = claudeCosts.get(session);
+  const key = JSON.stringify([account, session]);
+  let before = claudeCosts.get(key);
   if (before == null && dir) {
     // 舊紀錄沒有 costTotal，它的 costUsd 就是當時的累計。
-    const last = read(dir).filter(r => r.phase === '結束' && r.session === session && r.costUsd > 0).at(-1);
+    const last = read(dir).filter(r => r.phase === '結束' && (r.account || 'default') === account && r.session === session && r.costUsd > 0).at(-1);
     before = last?.costTotal ?? last?.costUsd;
   }
-  claudeCosts.set(session, reported);
+  claudeCosts.set(key, reported);
   return before > 0 && reported >= before ? reported - before : reported;
 }
 
@@ -132,10 +133,10 @@ function append(dir, row) {
 }
 
 // track：{ dir, kind, cardId, model }。沒有給就不記帳。
-function begin(track, provider) {
+function begin(track, provider, account = 'default') {
   if (!track?.dir) return { session() {}, end() {} };
   const id = crypto.randomUUID();
-  const info = { id, kind: track.kind || '其他', ...(track.cardId && { cardId: track.cardId }), provider, model: track.model || '預設',
+  const info = { id, account, kind: track.kind || '其他', ...(track.cardId && { cardId: track.cardId }), provider, model: track.model || '預設',
     ...(track.images > 0 && { images_viewed: track.images }) };
   const time = new Date().toISOString();
   append(track.dir, { phase: '開始', time, ...info, pid: process.pid });
@@ -173,7 +174,9 @@ function recover(dir, options = {}) {
     const { phase, time, pid, ...info } = row;
     const session = sessions.get(row.id);
     const lookup = info.provider === 'GPT' ? codexSession : info.provider === 'Claude' ? claudeSession : () => null;
-    const usage = lookup(session, Date.parse(time), options.home);
+    const named = info.account && info.account !== 'default';
+    const home = named ? require('./accounts').homes(info.provider).find(p=>p.id===info.account)?.home : options.home;
+    const usage = named && !home ? null : lookup(session, Date.parse(time), home);
     const end = { phase: '結束', time: new Date().toISOString(), startedAt: time, ...info,
       ...(session && { session }), ...add(zero(), usage), result: '程式關閉', ...(!usage && { unknown: true }) };
     append(dir, end);
@@ -191,16 +194,18 @@ function summary(dir) {
   const stamp = stat ? `${stat.size}:${stat.mtimeMs}` : '';
   if (cache.get(dir)?.stamp === stamp) return cache.get(dir).value;
   const empty = () => ({ ...zero(), calls: 0, unknown: 0 });
-  const total = empty(), kinds = {};
+  const total = empty(), kinds = {}, groups = new Map();
   for (const row of read(dir)) {
     if (row.phase !== '結束') continue;
-    for (const t of [total, kinds[row.kind] ??= empty()]) {
+    const account = row.account || '未分帳', key = JSON.stringify([row.provider,account,row.model]);
+    if (!groups.has(key)) groups.set(key,{provider:row.provider,account,model:row.model,...empty()});
+    for (const t of [total, kinds[row.kind] ??= empty(), groups.get(key)]) {
       add(t, row);
       t.calls++;
       if (row.unknown) t.unknown++;
     }
   }
-  const value = { total, kinds };
+  const value = { total, kinds, accounts: [...groups.values()] };
   cache.set(dir, { stamp, value });
   return value;
 }

@@ -215,12 +215,14 @@ function fromObserved(now = Date.now()) {
 function resetObserved() { observed = null; }
 
 const cache = new Map();
-function read(provider, cmd, force, spawn) {
-  const entry = cache.get(provider);
+const accounts = require('./accounts');
+function read(provider, cmd, force, spawn, profile) {
+  const key = profile ? provider + ':' + profile.home : provider;
+  const entry = cache.get(key);
   if (!force && entry?.cmd === cmd && Date.now() < entry.until) return entry.value;
   const fail = () => unknown(provider);
-  const value = query(provider, cmd, spawn).catch(fail).then(async first => {
-    if (provider !== 'Claude' || first.known) return first;
+  const value = query(provider, cmd, spawn, accounts.environment(provider,profile,childEnv())).catch(fail).then(async first => {
+    if (profile || provider !== 'Claude' || first.known) return first;
     const env = require('./claude').claudeEnv(childEnv());
     if (env.CLAUDE_CODE_OAUTH_TOKEN) {
       const second = await query(provider, cmd, spawn, env).catch(fail);
@@ -231,7 +233,7 @@ function read(provider, cmd, force, spawn) {
     const signedIn = await loggedIn(cmd, spawn).catch(() => null);
     return signedIn === false ? unknown(provider, NOT_SIGNED_IN) : first;
   });
-  cache.set(provider, { cmd, value, until: Date.now() + 60000 });
+  cache.set(key, { cmd, value, until: Date.now() + 60000 });
   return value;
 }
 
@@ -241,8 +243,14 @@ function readClaude(settings = {}, { force = settings.force, spawn = aiSpawn } =
 function readGpt(settings = {}, { force = settings.force, spawn = aiSpawn } = {}) {
   return read('GPT', findCodex(settings.codexCmd), force, spawn);
 }
+function available(provider, settings = {}, {force, spawn = aiSpawn, pinned} = {}) {
+  const cmd = provider === 'Claude' ? settings.claudeCmd || 'claude' : findCodex(settings.codexCmd);
+  const lookup = profile => read(provider, cmd, force, spawn, profile);
+  if (pinned) return lookup(pinned.primary ? undefined : pinned);
+  return accounts.select(provider, settings, lookup);
+}
 async function readAll(settings, options) {
-  const [Claude, GPT] = await Promise.all([readClaude(settings, options), readGpt(settings, options)]);
+  const [Claude, GPT] = await Promise.all([available('Claude', settings, options), available('GPT', settings, options)]);
   return { Claude, GPT };
 }
 
@@ -285,4 +293,4 @@ async function queryAgy(cmd, run) {
   return buckets.length ? { provider, known: true, buckets, time: new Date().toISOString() } : fail('沒有有效資料');
 }
 
-module.exports = { readAgyUsage, observeClaude, fromObserved, resetObserved, NO_PLAN, NOT_SIGNED_IN, TOKEN_NO_PLAN, loggedIn, readClaude, readGpt, readAll, parseClaudeUsage, parseGptLimits };
+module.exports = { available, readAgyUsage, observeClaude, fromObserved, resetObserved, NO_PLAN, NOT_SIGNED_IN, TOKEN_NO_PLAN, loggedIn, readClaude, readGpt, readAll, parseClaudeUsage, parseGptLimits };

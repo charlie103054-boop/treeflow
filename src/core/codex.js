@@ -17,23 +17,23 @@ const { keyOf } = require('./summary');
 const priv = require('./private');
 
 function runCodex(options = {}) {
-  return require('./reserve').guarded('GPT', options, watch => startGPT(options, watch));
+  return require('./reserve').guarded('GPT', options, (watch, profile) => startGPT(options, watch, profile));
 }
 
-function startGPT({ cmd = 'codex', args = [], input = '', cwd, env, timeoutMs = 30 * 60 * 1000, onEvent = () => {}, onSpawn = () => {}, track }, watch) {
+function startGPT({ cmd = 'codex', args = [], input = '', cwd, env, timeoutMs = 30 * 60 * 1000, onEvent = () => {}, onSpawn = () => {}, track }, watch, profile) {
   return new Promise((done) => {
     const started = Date.now();
-    const entry = ledger.begin(track, 'GPT');
+    const entry = ledger.begin(track, 'GPT', profile?.id);
     const resolve = (res) => {
       // 中途停掉時 Codex 不會回報用量，改讀它自己的紀錄；接續舊對話時也只算這一輪。
-      const usage = (track && ledger.codexSession(res.threadId, started)) || res.usage;
+      const usage = (track && ledger.codexSession(res.threadId, started, profile?.home)) || res.usage;
       entry.end(usage, res.ok ? '成功' : res.timedOut ? '逾時' : completed ? '失敗' : '中斷');
       done({ ...res, usage });
     };
     let completed = false;
     let child;
     try {
-      child = spawn(cmd, args, { cwd, env: childEnv(env), windowsHide: true });
+      child = spawn(cmd, args, { cwd, env: require('./accounts').environment('GPT', profile, childEnv(env)), windowsHide: true });
     } catch (e) {
       resolve({ ok: false, error: `無法啟動 ${cmd}：${e.message}`, events: [], usage: zero() });
       return;

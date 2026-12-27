@@ -35,8 +35,21 @@ const failed = hit => ({ ok: false, quota: true, until: hit.until, error: hit.re
 
 // start(watch) 負責真正啟動。使用者自己送出的訊息可用 ignoreReserve，保留的額度本來就是留給使用者的。
 function guarded(provider, options, start) {
-  if (!read || options.ignoreReserve) return start(null);
-  return check(provider).then(hit => {
+  const accounts = require('./accounts');
+  const profiles = accounts.homes(provider);
+  if (!read || (options.ignoreReserve && !profiles.length)) return start(null);
+  return Promise.resolve().then(async () => {
+    const unavailable = () => ({reason:provider + ' 帳戶額度無法確認',until:new Date(Date.now()+60000).toISOString()});
+    let profile, hit;
+    if (!profiles.length) hit = await check(provider);
+    else {
+      const q = await read(provider, false).catch(()=>null);
+      profile = profiles.find(p => p.id === q?.account);
+      hit = !q?.known || (q.account && !profile) ? unavailable() : line(q, settings());
+      const owner = accounts.owner(provider, options.args || [], options.track?.dir);
+      if (!hit && owner && owner !== (profile?.id || 'default'))
+        return {...failed({reason:'帳戶切換，需重新交接',until:new Date().toISOString()}),accountChanged:true};
+    }
     if (hit) return failed(hit);
     let child, due = null, killed = null;
     const kill = () => {
@@ -46,17 +59,23 @@ function guarded(provider, options, start) {
     };
     const timer = setInterval(async () => {
       if (due) return kill(); // 一直等不到安全點，下一次檢查就停
-      due = await check(provider, true);
+      if (!profiles.length) due = await check(provider, true);
+      else {
+        const q = await read(provider, true, profile || {primary:true}).catch(()=>null);
+        due = q?.known ? line(q,settings()) : unavailable();
+      }
     }, every);
     timer.unref?.();
     return start({
       spawned: c => { child = c; },
       // 工具結果已回來、或一個項目做完，才是可以停的地方。
       event: ev => { if (ev?.type === 'user' || ev?.type === 'item.completed') kill(); },
-    }).then(res => {
-      clearInterval(timer);
-      return killed ? { ...res, ok: false, quota: true, until: killed.until, error: killed.reason } : res;
-    });
+    }, profile).then(async res => {
+      if (!killed) return res;
+      const next = profiles.length && await read(provider,true).catch(()=>null);
+      const accountChanged = !!(next?.known && !line(next,settings()) && next.account !== profile?.id);
+      return { ...res, ok:false, quota:true, accountChanged, until:killed.until, error:killed.reason };
+    }).finally(()=>clearInterval(timer));
   });
 }
 

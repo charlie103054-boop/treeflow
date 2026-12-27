@@ -235,9 +235,23 @@ class Registry {
   }
 }
 
+// Optional project-local index. Do not follow links or read the referenced files.
+function readFeatureIndex(dir) {
+  try {
+    const meta = path.join(dir,'.tree'), file = path.join(meta,'feature-index.json');
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 512000 || fs.lstatSync(meta).isSymbolicLink()) return [];
+    const rows = JSON.parse(fs.readFileSync(file,'utf8'));
+    if (!Array.isArray(rows)) return [];
+    return rows.filter(r => r && ['name','group','desc','tag'].every(k=>typeof r[k] === 'string') &&
+      ['files','cards'].every(k=>Array.isArray(r[k]) && r[k].every(v=>typeof v === 'string')));
+  } catch { return []; }
+}
+
 class Project {
   constructor(tree, settings) {
     this.tree = tree;
+    this.featureIndex = readFeatureIndex(tree.dir);
     // 判斷失敗不擋開啟方案；AI 讀檔時鉤子會再判斷一次，判斷不出來就擋下。
     try { priv.scan(tree); } catch (e) { this.privateError = e.message; }
     this.cards = new CardStore(tree.dir);
@@ -248,6 +262,7 @@ class Project {
     this.cards.onStatusChange = card => this.runner.integration.afterCard(card);
     this.flow = new Flow({ tree, cards: this.cards, runner: this.runner, settings });
     this.runner.flow = this.flow;
+    this.flow.featureIndex = this.featureIndex;
     this.chat = new Chat({ tree, cards: this.cards, runner: this.runner, settings, flow: this.flow });
     // 全自動開發：重開方案時收掉只差人類按通過的卡。
     try { this.runner.autoApprove(); } catch {}
@@ -337,7 +352,7 @@ class Project {
       root: this.tree.root,
       aiUsage: ledger.summary(this.tree.dir),
       private: priv.list(this.tree.dir),
-      cards, confirmedIdeas,
+      cards, confirmedIdeas, lessons: this.flow.lessons(cards), featureIndex: this.featureIndex,
       specRequests: this.runner.plan.snapshot(cards),
       running: [...this.runner.running.keys()],
       queued: [...this.runner.queue],

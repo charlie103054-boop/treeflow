@@ -82,8 +82,10 @@ window.TFFlowMap = (() => {
     for (const n of S.nodes) { const e = nodeEl(n.id); box[n.id] = { w: e.offsetWidth, h: e.offsetHeight }; place(n, e); }
     wires();
     q('.m-undo').disabled = !hist.length;
-    const bad = flow?.problems || [], todo = live().filter(waits).length + S.nodes.reduce((s, n) => s + io.todo(n), 0), busy = live().filter(j => !waits(j)).length;
-    q('.m-say').textContent = bad.length ? bad[0] : flow && !flow.on ? '現在沒有照這個流程跑，可以在設定打開。' : todo ? '有 ' + todo + ' 件等你' : busy ? '正在做 ' + busy + ' 件' : editing ? '拉圖示邊的圓點可以連線，點圖示或線可以改。' : live().length || io.busy() ? '正在做 ' + (busy + io.busy()) + ' 件' : '點「我說訴求」開始。';
+    const bad = flow?.problems || [], todo = live().filter(waits).length + S.nodes.reduce((s, n) => s + io.todo(n), 0), quota = live().filter(j => !waits(j) && j.waitUntil > Date.now()),
+      busy = live().filter(j => !waits(j)).length - quota.length;
+    const pause = quota.length ? '等額度 ' + quota.length + ' 件，最早 ' + new Date(Math.min(...quota.map(j=>j.waitUntil))).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false}) + ' 重試' : '';
+    q('.m-say').textContent = bad.length ? bad[0] : flow && !flow.on ? '現在沒有照這個流程跑，可以在設定打開。' : todo ? '有 ' + todo + ' 件等你' : pause ? (busy ? '正在做 ' + busy + ' 件 · ' : '') + pause : busy ? '正在做 ' + busy + ' 件' : editing ? '拉圖示邊的圓點可以連線，點圖示或線可以改。' : live().length || io.busy() ? '正在做 ' + (busy + io.busy()) + ' 件' : '點「我說訴求」開始。';
     q('.m-say').classList.toggle('warm', !!bad.length);
   }
   // 座標是一般大小圖示的左上角；內容多的圖示以同一個中心長大，線才會直

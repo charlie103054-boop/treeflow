@@ -45,3 +45,39 @@
 #pmenu button{display:block;width:100%;min-height:44px;padding:0 14px;border-radius:13px;border:0;background:none;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere}#pmenu button:hover{background:rgba(140,185,255,.16)}#pmenu [aria-current=true]{font-weight:700}#pmenu button:disabled{opacity:.5}#pmenu .prow{display:flex;align-items:center}#pmenu .pdel{flex:none;width:auto;padding:0 10px;font-size:12px;opacity:.6}#pmenu .pdel:hover,#pmenu .pdel:focus-visible{opacity:1}#pmenu hr{border:0;border-top:1px solid var(--line);margin:6px 10px}
 @media(max-width:700px){#N>header{padding:10px 12px}.n-scroll{padding:8px 12px 30px}}
 @media(prefers-reduced-motion:reduce){#N,#N *,.n-ring::before{animation:none!important;transition:none!important}}
+
+/* 方案功能索引 */
+#N .tf-ix{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+#N .tf-ix small{font-size:.85em;color:#a6c7ef;font-weight:400}
+#N .tf-ix details{min-width:0;border:1px solid #34527d;border-radius:16px;background:#102747;padding:0 16px}
+#N .tf-ix details[open]{padding-bottom:12px}
+#N .tf-ix summary{padding:14px 0;cursor:pointer;font-weight:600}
+#N .tf-ix summary:hover{color:#9adfff}
+#N .tf-ix summary small{margin-left:10px;display:inline-block}
+#N .tf-ix details details{background:#0a1c37;margin:6px 0;border-radius:11px}
+#N .tf-ix details p{margin:0 0 10px;line-height:1.7;color:#cbddf6}
+#N .tf-ix details button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:8px;color:#9edaff;font-size:.93em;overflow-wrap:anywhere}
+#N .tf-ix details button[data-a=card]{color:#b8e8dc}
+#N .tf-ix details button:hover{background:#204575}
+#N .tf-ix :focus-visible{outline:2px solid #ffd698;outline-offset:2px}
+
+
+#N .tf-ix{font-size:clamp(15px,.82em,21px);gap:10px}
+#N .tf-ix summary{padding:10px 0}
+#N .tf-ix .n-chips{align-items:center}
+#N .tf-ix .ix-path{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#N .tf-ix .ix-path button:last-child{color:#96e3d2}
+#N .tf-ix .ix-case{border-top:1px solid #34527d;padding:10px 0 16px}
+#N .tf-ix .ix-case>button{padding-left:0;font-weight:600}
+#N .tf-ix .ix-case .n-chips button{width:auto;min-height:36px;border:1px solid #42618b;border-radius:24px;padding:4px 16px}
+#N .tf-ix .ix-case .n-chips button[aria-pressed=true]{color:#102747;background:#b5d7ff}
+#N .tf-ix [data-v$="通過"][aria-pressed=true]{background:#92ebcb!important}
+#N .tf-ix [data-v$="需修正"][aria-pressed=true]{background:#ffc0a7!important}
+#N .tf-ix .ix-case p{max-width:68ch}
+
+#N .ix-proof{margin:12px 0;padding:14px 18px;background:#081a33;border:1px solid #335578;border-radius:14px}
+#N .ix-proof>div{display:grid;grid-template-columns:minmax(90px,1fr) repeat(3,minmax(52px,.45fr));gap:6px;align-items:center;padding:8px 0;font-variant-numeric:tabular-nums}
+#N .ix-proof strong{color:#ffcf89}
+#N .ix-proof>div span:last-child{color:#7de7db}
+#N .ix-proof p{font-size:.9em;color:#c6def9;margin-top:8px}
+#N .tf-ix .ix-case{padding:12px}

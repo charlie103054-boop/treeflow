@@ -23,23 +23,23 @@ function claudeEnv(base) {
 }
 
 function runClaude(options = {}) {
-  return require('./reserve').guarded('Claude', options, watch => startClaude(options, watch));
+  return require('./reserve').guarded('Claude', options, (watch, profile) => startClaude(options, watch, profile));
 }
 
-function startClaude({ cmd = 'claude', args = [], input = '', cwd, env, timeoutMs = 30 * 60 * 1000, onEvent = () => {}, onSpawn = () => {}, track }, watch) {
+function startClaude({ cmd = 'claude', args = [], input = '', cwd, env, timeoutMs = 30 * 60 * 1000, onEvent = () => {}, onSpawn = () => {}, track }, watch, profile) {
   return new Promise((done) => {
-    const entry = ledger.begin(track, 'Claude');
+    const entry = ledger.begin(track, 'Claude', profile?.id);
     // 不管成功、失敗或中途停掉，都附上用量並記帳。
     const resolve = (res) => {
       const usage = ledger.claudeRun(res.result, res.events);
       const reported = usage.costUsd;
-      usage.costUsd = ledger.claudeCost(res.result?.session_id, reported, track?.dir);
+      usage.costUsd = ledger.claudeCost(res.result?.session_id, reported, track?.dir, profile?.id);
       if (usage.costUsd !== reported) usage.costTotal = reported;
       entry.end(usage, res.ok ? '成功' : res.timedOut ? '逾時' : res.result ? '失敗' : '中斷');
       done({ ...res, usage });
     };
     let child;
-    const vars = claudeEnv({ ...process.env, ...env });
+    const vars = profile ? require('./accounts').environment('Claude',profile,{...process.env,...env}) : claudeEnv({ ...process.env, ...env });
     const token = vars.CLAUDE_CODE_OAUTH_TOKEN;
     const mask = text => token ? text.replaceAll(token, '[已遮蔽]') : text;
     const parse = line => JSON.parse(mask(line), (_, v) => typeof v === 'string' ? mask(v) : v);
@@ -72,7 +72,7 @@ function startClaude({ cmd = 'claude', args = [], input = '', cwd, env, timeoutM
           const ev = parse(line);
           events.push(ev);
           entry.session(ev?.session_id);
-          if (ev?.type === 'rate_limit_event') {
+          if (!profile && ev?.type === 'rate_limit_event') {
             try { require('./quota').observeClaude(ev.rate_limit_info); } catch {}
           }
           onEvent(ev);

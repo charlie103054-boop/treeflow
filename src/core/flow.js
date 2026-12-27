@@ -368,7 +368,8 @@ class Flow extends EventEmitter {
       if (key === null) return void j.steps--; // 還在等卡片
       j.errors = 0;
       if (key === 'fail') {
-        const n = j.tries[node.id] = (j.tries[node.id] || 0) + 1, max = node.retry || 3;
+        this.incident(j,node.t==='taste'?'品味 AI':'自動測試',node.t==='taste'?'介面':require('./lessons').classify(j.why||''));
+        const n = j.tries[node.id] = (j.tries[node.id] || 0) + 1, max = Math.min(3,node.retry || 3);
         if (n > max) return this.stop(j, '「' + node.n + '」退回 ' + max + ' 次還是沒過：' + (j.why || ''), '說說看要怎麼改，或直接取消');
         this.say(j, '「' + node.n + '」沒過，退回（第 ' + n + ' 次）：' + (j.why || ''));
       }
@@ -394,18 +395,45 @@ class Flow extends EventEmitter {
   }
 
   async call(j, node, slot, input, { model = 'sonnet', images = [] } = {}) {
+    if(node.t==='ai')input+='\n'+require('./lessons').roleRequest;
+    if(node.t!=='feat') input+=this.recall(this.jobFiles(j));
     const tier = node.t === 'ai' ? '小' : '中';
     const r = await this.ask({ dir: this.tree.dir, settings: this.settings, ai: node.ai, tier, model, input,
       images, kind: '流程・' + node.n, onSpawn: c => { slot.child = c; } });
     slot.child = null;
     if (r.by) (j.by ||= {})[node.t] = r.by;
-    return r.text;
+    return node.t==='ai'?require('./lessons').collect(this.runner,'流程 AI',j.work[0]?.node||this.tree.root.id,r.text):r.text;
+  }
+
+  // Run before planning and again against the actual write set. Never add access grants.
+  lessons(cards) {
+    try {
+      return require('./lessons').summaries(this.tree,this.runner.retro.list(),cards||this.cards.all(),this.data.jobs);
+    } catch { return []; }
+  }
+  incident(j,by,kind) {
+    const nodes=(j.work||[]).map(w=>w.node).filter(Boolean);
+    if(!nodes.length)return;
+    (j.incidents ||= []).push({by,kind,nodes,time:new Date().toISOString()});
+    j.incidents=j.incidents.slice(-30);
+  }
+  recall(files=[]) {
+    const lessons=require('./lessons'),groups=this.lessons();
+    return files.length?lessons.hint(this.tree,groups,files):lessons.overview(groups);
+  }
+  impact(files, goal) {
+    const mapped = this.data.features.map(f => ({ name:f.name, files:this.filesOf(f), tag:'流程' }));
+    const memory=this.recall(files);
+    if (!this.featureIndex?.length && !files.some(f=>/\.luau?$/i.test(f))) return memory;
+    return require('./impact').prompt(this.tree,[...(this.featureIndex||[]),...mapped],files,goal)+memory;
   }
 
   // ---- 功能 AI：只看自己的功能 ----
   async doFeat(j, node, slot) {
     const f = this.feature(j.feature);
     library.sync(this.tree);
+    const report = this.impact(this.filesOf(f),[f.name,j.goal,...j.criteria].join(' '));
+    if (report) this.say(j,report.split('\n').filter(x=>/^(優先檢查|欄位疑點|- )/.test(x)).slice(0,4).join('\n')||report);
     const files = this.filesOf(f), { summaryOf } = require('./summary');
     const mine = files.map(rel => summaryOf(this.tree.dir, path.resolve(this.tree.dir, rel)) || '- ' + rel).join('\n').slice(0, 9000);
     const others = this.tree.allFiles().map(n => String(this.tree.relOf(this.tree.absPath(n))).replace(/\\/g, '/')).filter(p => library.isCode(p) && !files.includes(p)).slice(0, 80);
@@ -414,6 +442,7 @@ class Flow extends EventEmitter {
       '你是「' + f.name + '」這個功能的 AI。你只管這一個功能，不寫程式，只把它拆成小任務，每個任務只對應一個檔案。',
       node.d && '使用者對你的要求：' + node.d,
       '【這次要做的】\n' + j.goal,
+      report,
       j.criteria.length && '【完成條件】\n' + j.criteria.map(c => '- ' + c).join('\n'),
       j.notes.length && '【先前的意見，一定要處理】\n' + j.notes.slice(-6).map(n => '- ' + n).join('\n'),
       this.memory(f) && '【你的記憶】\n' + this.memory(f),
@@ -422,7 +451,7 @@ class Flow extends EventEmitter {
       '【函式庫查到的，能用就用，不要重寫】\n' + found,
       '規則：最多 ' + MAX_FILES + ' 個檔案；同一個檔案只列一次；檔案用方案相對路徑；每個檔案只做一件事，通用的工具函式放獨立的檔案，方便大家用。',
       '只輸出這個區塊：',
-      '```分工\n種類: [功能]   # 從這些挑：' + KINDS.join('、') + '；手感＝操作感、節奏、力道這類要親手試的\n檔案:\n  - 路徑: 相對路徑\n    做什麼: 這個檔案要做到什麼，講清楚\n    提供: ["函式(參數)：用途"]\n    等: []   # 要先等哪個檔案寫好才能寫，填路徑\n記憶: 下次做這個功能要記得的事，兩三句\n```',
+      '```分工\n種類: [功能]   # 從這些挑：' + KINDS.join('、') + '；手感＝操作感、節奏、力道這類要親手試的\n檔案:\n  - 路徑: 相對路徑\n    做什麼: 這個檔案要做到什麼，講清楚\n    提供: ["函式(參數)：用途"]\n    等: []   # 要先等哪個檔案寫好才能寫，填路徑\n記憶: 下次做這個功能要記得的事，兩三句\n# 有遇到問題才加入「復盤」欄位，簡述問題、解法和驗證情況\n```',
     ].filter(Boolean).join('\n\n');
     let y, bad = '';
     for (let i = 0; i < 2; i++) {
@@ -431,6 +460,7 @@ class Flow extends EventEmitter {
     }
     if (j.status !== '進行中') return '';
     if (!y) { this.stop(j, '功能 AI 拆不出任務：' + bad, '把要做的事說得更具體一點'); return ''; }
+    if(y.review)require('./lessons').capture(this.runner,'功能 AI',this.tree.findFileByAbs(path.resolve(this.tree.dir,y.files[0].file))?.id||this.tree.root.id,y.review);
     j.work = y.files; j.kinds = [...new Set([...j.kinds, ...y.kinds])];
     if (y.memory) { const m = this.memoryFile(f); fs.mkdirSync(path.dirname(m), { recursive: true }); fs.writeFileSync(m, y.memory); }
     this.say(j, '拆成 ' + y.files.length + ' 個檔案');
@@ -461,7 +491,7 @@ class Flow extends EventEmitter {
       next.after = next.after.filter(a => done.has(a));
       done.add(next.file); sorted.push(next);
     }
-    return { files: sorted, kinds: list(y.種類).map(String).filter(k => KINDS.includes(k)), memory: text(y.記憶, 2000).trim() };
+    return { files: sorted, kinds: list(y.種類).map(String).filter(k => KINDS.includes(k)), memory: text(y.記憶, 2000).trim(), review:text(y.復盤,600).trim() };
   }
 
   // ---- 分發：程式決定，每個檔案交給管它的那一個 AI ----
@@ -508,7 +538,7 @@ class Flow extends EventEmitter {
           j.notes.length && '先前的意見：\n' + j.notes.slice(-4).map(n => '- ' + n).join('\n')].filter(Boolean).join('\n'),
         uses: others.flatMap(x => x.gives.map(g => x.file + '：' + g)).slice(0, 20),
         criteria: [], provides: w.gives, dependsOn: w.after.map(a => ids.get(a)).filter(Boolean),
-        limits: { retries: test?.retry || 3 } });
+        limits: { retries: Math.min(3,test?.retry || 3) } });
       w.card = c.id; ids.set(w.file, c.id); j.cards.push(c.id);
     }
     this.store();
@@ -576,6 +606,14 @@ class Flow extends EventEmitter {
           if (last?.ok && Date.parse(last.time) >= since) ran = true;
           if (last && last.ok === false && Date.parse(last.time) >= since) bad.push({ file: null, why: '整合驗收：' + (last.checks || []).filter(c => !c.ok).map(c => c.cmd + ' ' + (c.output || '')).join('；') });
         }
+      }
+    }
+    if(files.some(f=>/\.luau?$/i.test(f))){
+      const report=this.impact(files,j.goal);
+      j.contractWarning=report.split('\n').find(s=>s.startsWith('欄位疑點：')||s.includes('分析未完成'))||'';
+      if(j.contractWarning){
+        this.incident(j,'自動測試',j.contractWarning.startsWith('欄位')?'跨端欄位':'驗收');
+        this.say(j,'待人工驗收：'+j.contractWarning);
       }
     }
     j.why = cut(bad.map(b => b.why).join('；'), 1200);
@@ -646,6 +684,10 @@ class Flow extends EventEmitter {
     let r = null;
     try { r = JSON.parse(/\{[\s\S]*\}/.exec(reply)[0]); } catch {}
     if (!r || !['通過', '不通過', '無法判斷'].includes(r.結果)) r = { 結果: '無法判斷', 理由: '品味測試 AI 的回覆看不懂' };
+    if(r.結果==='通過' && (kinds.some(k=>['動畫','音效'].includes(k)) || !images.length && kinds.some(k=>TASTE.includes(k)))){
+      r={結果:'無法判斷',理由:'缺少可直接檢查的成品畫面、動畫或音訊，請人工驗收。'};
+    }
+    if(r.結果==='不通過')require('./lessons').capture(this.runner,'品味 AI',j.work[0]?.node||this.tree.root.id,'品味檢查：'+r.理由+'\n建議：'+list(r.要改).join('、'));
     j.taste = { result: r.結果, reason: cut(r.理由, 300) };
     if (r.結果 === '不通過') { j.why = cut([r.理由, ...list(r.要改)].join('；'), 1200); return 'fail'; }
     this.say(j, '品味測試：' + r.結果 + '，' + (r.理由 || ''));
@@ -668,7 +710,7 @@ class Flow extends EventEmitter {
     j.status = '等你打勾';
     j.media = this.media(j);
     j.shots = j.media.filter(m => m.kind !== '音效').map(({ rel, label }) => ({ rel, label }));
-    j.ask = [j.unseen && '畫面上的東西要你進遊戲看：位置、大小、字清不清楚。', kindsOf(this.jobFiles(j), j.kinds).includes('手感') && '手感要你自己試：操作順不順、力道和節奏對不對。',
+    j.ask = [j.contractWarning && '待人工驗收：'+j.contractWarning,j.unseen && '畫面上的東西要你進遊戲看：位置、大小、字清不清楚。', kindsOf(this.jobFiles(j), j.kinds).includes('手感') && '手感要你自己試：操作順不順、力道和節奏對不對。',
       j.taste?.result === '無法判斷' && 'AI 沒辦法判斷好不好看，請你自己看：' + j.taste.reason].filter(Boolean).join('\n');
     this.say(j, '做好了，等你打勾');
     this.emit('say', '「' + (this.feature(j.feature)?.name || '') + '」做好了，等你打勾。');

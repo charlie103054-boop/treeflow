@@ -167,6 +167,7 @@ class FileAgent {
     const recent = agents.messages(this.tree, node.id).slice(-10);
     const siblings = this.siblingSummaries(node);
     const lines = [
+      this.runner?.flow?.recall?.([rel]) || '',require('./lessons').roleRequest,
       '【檔案】',
       `路徑：${rel}`,
       `說明：${node.description || '（尚未讀過）'}`,
@@ -242,7 +243,7 @@ class FileAgent {
       });
       return null;
     }
-    const { shown, cardIds } = this.apply(node, reply);
+    const { shown, cardIds } = this.apply(node, require('./lessons').collect(this.runner,'檔案 AI',node.id,reply));
     return agents.addMessage(this.tree, fileId, { role: 'agent', text: shown, cards: cardIds });
   }
 }

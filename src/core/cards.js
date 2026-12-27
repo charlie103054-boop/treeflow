@@ -186,6 +186,7 @@ function validate(card) {
 
 class CardStore {
   constructor(projectDir) {
+    this.parsed = new Map();
     this.dir = path.join(projectDir, '.tree', 'cards');
   }
 
@@ -204,7 +205,16 @@ class CardStore {
   }
 
   get(id) {
-    return fromFileObj(YAML.parse(fs.readFileSync(this.file(id), 'utf8')) || {});
+    const file = this.file(id);
+    const st = fs.statSync(file, {bigint:true});
+    const stamp = [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':');
+    const old = this.parsed.get(id);
+    if (old?.stamp === stamp) return structuredClone(old.card);
+    const raw = fs.readFileSync(file, 'utf8');
+    const card = fromFileObj(YAML.parse(raw) || {});
+    if (this.parsed.size >= 512) this.parsed.delete(this.parsed.keys().next().value);
+    this.parsed.set(id, { stamp, card: structuredClone(card) });
+    return card;
   }
 
   validateDependencies(card) {

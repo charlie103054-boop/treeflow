@@ -504,8 +504,7 @@ function need() {
 function registerIpc() {
   const { dialog, shell } = require('electron');
   const { Project } = require('./core/project');
-  const { checkProvider } = require('./core/runner');
-  const { normalize, validate } = require('./core/cards');
+
   const { app, safeStorage } = require('electron');
   // 隔離草稿含原始碼，存在 TreeFlow 資料夾，不放進方案的 .tree。
   process.env.TREEFLOW_DRAFTS ||= path.join(app.getPath('userData'), 'drafts');
@@ -516,7 +515,7 @@ function registerIpc() {
   if (!process.env.TREEFLOW_SMOKE) {
     const quota = require('./core/quota');
     require('./core/reserve').configure({ settings: () => registry.settings(),
-      read: (provider, force) => (provider === 'Claude' ? quota.readClaude : quota.readGpt)(registry.settings(), { force }) });
+      read: (provider, force, pinned) => quota.available(provider, registry.settings(), { force, pinned }) });
   }
   registerGithub(vault);
   for (const method of ['set', 'clear', 'status']) {
@@ -563,37 +562,7 @@ function registerIpc() {
   }
   if (typeof setInterval === 'function') setInterval(ideaTick, 20000).unref?.();
   // 照圖示跑的流程：存圖、開關、確認、打勾、退回
-  const flowCall = fn => (...args) => { const p = need(), r = fn(p.flow, ...args); return { snapshot: p.snapshot(), result: r }; };
-  handle('flow:save', flowCall((f, graph) => f.save(graph)));
-  handle('flow:reset', flowCall(f => f.reset()));
-  handle('flow:enable', flowCall((f, on) => f.enable(on === true)));
-  handle('flow:confirm', flowCall((f, id) => { f.confirm(id); }));
-  handle('flow:tick', flowCall((f, id) => { f.tick(id); }));
-  handle('flow:back', flowCall((f, id, note) => { f.back(id, note); }));
-  handle('flow:cancel', async id => {
-    const p = need();
-    await p.flow.cancel(id);
-    return { snapshot: p.snapshot() };
-  });
-  const library = require('./core/library');
-  const plainFn = e => ({ name: e.name, params: e.params, file: e.file, desc: e.desc, ret: e.ret, words: e.words, usedBy: e.usedBy.length, open: e.open });
-  handle('flow:library', query => {
-    const p = need();
-    library.sync(p.tree);
-    const all = library.entries(p.tree.dir), q = String(query || '').trim().slice(0, 200);
-    return { total: all.length, rows: (q ? library.rank(all, q) : all.slice(-6).reverse()).map(plainFn) };
-  });
-  // 函式庫分頁和重新分類都回傳同一份清單。
-  function libraryAll(p) {
-    library.sync(p.tree);
-    return library.grouped(p.tree, p.flow.data.features.map(f => ({ name: f.name, files: p.flow.filesOf(f) }))).map(g => ({ name: g.name, what: g.what || '', rows: g.rows.map(plainFn) }));
-  }
-  handle('flow:libraryAll', () => libraryAll(need()));
-  handle('flow:organize', async () => {
-    const p = need();
-    await p.flow.organize();
-    return libraryAll(p);
-  });
+
   // 卡片跑完由 changed 觸發；定時再看一次，等額度或重開後才接得上
   function flowTick() {
     for (const p of new Set([current, ...background])) if (p?.flow && !playing) {
@@ -860,7 +829,8 @@ function registerIpc() {
     registry.forget(dir);
     return registry.list();
   });
-  handle('project:snapshot', () => need().snapshot());
+  require('./backend')({ handle, need, registry, aiHealth, agents, checkId, pushProject,
+    active: () => current, busy: () => rb.busy(), history: id => watcher.history(id) });
 
   const getQuota = require('./core/quota-status').createQuotaReader();
   handle('quota:status', (force) => getQuota(current?.tree.dir || app.getPath('userData'),
@@ -919,75 +889,7 @@ function registerIpc() {
   });
 
   // ---- 總管對話 ----
-  handle('chat:messages', () => need().chat.messages());
-  handle('chat:send', (text, opts) => need().chat.send(text, { dialog: true,
-    quote: typeof opts?.quote === 'string' ? opts.quote : undefined }));
-  handle('chat:edit', (id, text) => need().chat.edit(id, text, { dialog: true }));
-  handle('chat:archive', () => {
-    const chat = need().chat;
-    return chat.enqueue(() => chat.archive());
-  });
-  handle('chat:context', () => need().chat.contextStatus());
-  handle('chat:model', () => {
-    const s = registry.settings();
-    return { ...need().chat.modelStatus(), def: { provider: s.chatProvider || 'Claude', model: s.chatModel || 'sonnet' } };
-  });
-  // 只讀 TreeFlow 自己的紀錄和額度，不會叫 AI
-  handle('usage:periods', async () => {
-    const reserve = require('./core/reserve'), held = {};
-    for (const p of ['Claude', 'GPT']) { const hit = await reserve.check(p); if (hit) held[p] = hit; }
-    return { ...require('./core/usage').periods(registry.list().map(p => p.dir), current?.tree.dir), held };
-  });
-  handle('chat:setModel', (provider, model) => {
-    if (aiHealth.summary().some(a => a.provider === provider && a.needsLogin)) throw Error(provider + ' 還沒登入，請先登入');
-    return need().chat.setModel(provider, model);
-  });
-  handle('chat:rotate', () => need().chat.requestRotation());
-  handle('chat:setAutoDispatch', (on) => {
-    const s = registry.saveSettings({ autoDispatch: !!on });
-    if (current) {
-      current.runner.settings = s;
-      if (current.chat) current.chat.settings = s;
-      if (current.fileAgent) current.fileAgent.settings = s;
-    }
-    return s;
-  });
 
-  // ---- 檔案 agent ----
-  // 只接受檔案節點（type 為 file），分支與根節點不能當成檔案 agent 的對象
-  function fileOf(fileId) {
-    const p = need();
-    if (p.tree.get(fileId).type !== 'file') throw new Error('只能對檔案節點使用 agent');
-    return p;
-  }
-  handle('agent:messages', (fileId) => agents.messages(fileOf(fileId).tree, fileId));
-  handle('agent:send', async (fileId, text) => await fileOf(fileId).fileAgent.send(fileId, text));
-  handle('agent:memory', (fileId) => agents.readMemory(fileOf(fileId).tree, fileId));
-  handle('agent:status', () => agents.status(need().tree));
-
-  // ---- 樹 ----
-  handle('tree:addBranch', (parentId, name, description) => {
-    if (!name || !name.trim()) throw new Error('請輸入分支名稱');
-    need().tree.addBranch(parentId, name.trim(), (description || '').trim());
-    return need().snapshot();
-  });
-  handle('tree:rename', (id, name) => {
-    if (!name || !name.trim()) throw new Error('名稱不可空白');
-    need().tree.rename(id, name.trim());
-    return need().snapshot();
-  });
-  handle('tree:setDescription', (id, text) => {
-    need().tree.setDescription(id, (text || '').trim());
-    return need().snapshot();
-  });
-  handle('tree:remove', (id) => {
-    need().tree.remove(id);
-    return need().snapshot();
-  });
-  handle('tree:move', (id, parentId) => {
-    need().tree.move(id, parentId);
-    return need().snapshot();
-  });
   handle('tree:addFiles', async (branchId, paths) => {
     const p = need();
     const added = [];
@@ -1056,153 +958,10 @@ function registerIpc() {
     return true;
   });
 
-  // ---- 任務卡 ----
-  const defaultAI = (s, provider) => {
-    const anyAi = require('./core/any-ai');
-    if (s.autoModel !== false && (!provider || provider === '自動')) return anyAi.noClaude() ? 'GPT' : '自動';
-    if (provider) return provider;
-    return anyAi.standIn(s.defaultProvider === 'Gemini' && s.showGemini !== true ? 'Claude' : s.defaultProvider);
-  };
-  handle('card:create', (fields) => {
-    const s = registry.settings();
-    const data = { ...fields, provider: defaultAI(s, fields.provider),
-      model: fields.model ?? (s.autoModel === false ? s.defaultModel : '') };
-    checkProvider(data.provider);
-    need().cards.create(data);
-    return need().snapshot();
-  });
-  handle('card:quick', (branchId, fields = {}) => {
-    const p = need();
-    if (p.tree.get(branchId).type !== 'branch') throw new Error('只能在分支上叫 agent');
-    const s = registry.settings();
-    const { provider, checks } = normalize({
-      provider: defaultAI(s, fields.provider),
-      checks: fields.checks,
-    });
-    checkProvider(provider);
-    const card = p.cards.create({
-      target: branchId,
-      goal: (fields.goal || '').trim(),
-      // 可讀可寫留空：範圍自動＝這個分支子樹
-      provider,
-      model: (fields.model || '').trim() || (s.autoModel === false && provider === 'Claude' ? 'sonnet' : ''),
-      checks,
-      humanReview: checks.length === 0,
-    });
-    p.runner.enqueue(card.id);
-    return { id: card.id, snapshot: p.snapshot() };
-  });
-  handle('card:update', (id, fields) => {
-    const p = need();
-    const c = p.cards.get(id);
-    if (!['待辦', '卡住'].includes(c.status)) throw new Error('只有「待辦」或「卡住」的卡可以修改');
-    checkProvider(fields.provider, c.provider);
-    validate(normalize({ ...c, ...fields }));
-    p.cards.update(id, { ...fields, ...('checks' in fields && { checksReviewed: true }) });
-    return p.snapshot();
-  });
-  handle('card:yaml', (id) => need().cards.toYaml(need().cards.get(id)));
-  handle('card:run', (id) => {
-    need().runner.enqueue(id);
-    return need().snapshot();
-  });
-  handle('card:recheck', async id => {
-    const p = need();
-    if (rb.busy()) throw Error('請等發版動作完成');
-    await p.runner.recheck(id);
-    return p === current ? p.snapshot() : null;
-  });
-  handle('card:stop', (id) => {
-    const p = need(), j = p.flow.owner(id);
-    if (j?.status === '進行中') {
-      p.flow.stop(j, '你停止了 ' + id + '，要怎麼繼續？', '說說看要怎麼改，或直接取消');
-      p.flow.store();
-    }
-    p.runner.stop(id);
-    return p.snapshot();
-  });
-  for (const action of ['cancel', 'restore']) handle('card:' + action, (id, note) => {
-    need().runner[action](id, note);
-    return need().snapshot();
-  });
-  handle('card:approve', (id) => {
-    need().runner.approve(id);
-    return need().snapshot();
-  });
-  handle('card:reject', (id, note, opts) => {
-    need().runner.reject(id, note, opts);
-    return need().snapshot();
-  });
-  handle('card:reassign', (id, provider) => {
-    need().runner.reassign(id, provider);
-    return need().snapshot();
-  });
-  handle('card:logs', (id) => {
-    try {
-      return watcher.history(id);
-    } catch {
-      return [];
-    }
-  });
-
   function checkId(id, pattern = /^[a-zA-Z0-9_-]+$/) {
     if (typeof id !== 'string' || !pattern.test(id)) throw Error('ID 格式錯誤');
   }
-  handle('card:decide', async (id, answer) => {
-    checkId(id, /^T-\d+$/);
-    const p = need();
-    const before = p.cards.get(id);
-    const pick = before.decision === require('./core/runner').REF_PICK;
-    if (pick) p.runner.checkDispatch(before);
-    const card = await p.cards.decide(id, answer);
-    if (pick) p.runner.afterRefPick(id, answer);
-    if (current === p) pushProject();
-    return card;
-  });
 
-  const skills = require('./core/skills');
-  handle('skill:read', (id) => {
-    checkId(id);
-    return skills.read(need().tree, id);
-  });
-  handle('skill:save', (id, patch) => {
-    checkId(id);
-    const p = need();
-    if (p.tree.get(id)?.type !== 'branch') throw Error('只能在分支上儲存技能');
-    return skills.save(p.tree, id, patch);
-  });
-  handle('skill:search', (text) => skills.search(need().tree, text));
-  handle('stats:summary', () => {
-    const p = need();
-    return require('./core/stats').summary(p.tree, p.cards);
-  });
-  handle('retro:list', () => need().runner.retro.list());
-  handle('retro:approve', (id, text) => {
-    checkId(id);
-    return need().runner.retro.approve(id, text);
-  });
-  handle('retro:reject', (id) => {
-    checkId(id);
-    return need().runner.retro.reject(id);
-  });
-  handle('modeltest:start', (cardId, candidates) => {
-    checkId(cardId, /^T-\d+$/);
-    return need().modelTest.start(cardId, candidates);
-  });
-  handle('modeltest:reveal', (id) => {
-    checkId(id);
-    return need().modelTest.reveal(id);
-  });
-  handle('modeltest:table', () => require('./core/model-test').table(need().tree));
-
-  // ---- 版本 ----
-  handle('history:versions', (fileId) => need().history.versions(fileId));
-  handle('history:changes', () => need().history.changes(300));
-  handle('history:restore', async (fileId, oid) => {
-    if (need().runner.running.size) throw new Error('有任務卡正在執行，請等它結束再退回');
-    await need().history.restore(fileId, oid);
-    return need().snapshot();
-  });
 }
 
 // ---- 自動軟更新 ----

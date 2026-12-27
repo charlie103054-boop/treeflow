@@ -29,11 +29,11 @@ class Retro {
     return fs.readFileSync(this.file, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
   }
 
-  record({ cardId, branchId, retries, failures, restored, lesson }) {
-    if (!retries && !failures.length && !restored.length) return;
+  record({ cardId, branchId, retries, failures, restored, lesson, providers = [], notes = [], evidence = [] }) {
+    if (!notes.length && !retries && !failures.length && !restored.length) return;
     const facts = { retries, restored: restored.map(redact),
       failures: failures.map(({ cmd, output }) => ({ cmd: redact(cmd), error: excerpt(output) })) };
-    const item = { id: randomUUID(), cardId, branchId, facts, lesson: redact(lesson), status: '待審' };
+    const item = { id: randomUUID(), cardId, branchId, facts, providers, evidence, notes: notes.map(n=>({...n,text:redact(n.text)})), lesson: redact(lesson), status: '待審' };
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.appendFileSync(this.file, JSON.stringify(item) + '\n');
     return item;

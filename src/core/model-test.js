@@ -118,14 +118,24 @@ class ModelTest {
   }
 }
 
-function experienceRows(tree) {
+function experienceRows(tree, cards) {
   const file = experience(tree);
   if (!fs.existsSync(file)) return [];
+  const index = cards?.all ? new Map(cards.all().map(c => [c.id,c])) : null;
   const result = [];
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     let row;
     try { row = JSON.parse(line); } catch { continue; }
     if (!row?.level || !['通過', '卡住'].includes(row.result)) continue;
+      if (index && row.cardId) {
+        const card = index.get(row.cardId);
+        if (row.result === '通過' && (row.pendingReview || card?.status === '驗收中')) {
+          const last = card?.attempts?.findLast(a => a.type === '執行');
+          if (card?.status !== '完成' || last?.time !== row.time) continue;
+        }
+        if (!row.category && card?.attempts?.some(a => a.time === row.time))
+          row.category = require('./auto').category(card);
+      }
     result.push(row);
   }
   return result;

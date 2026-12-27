@@ -482,7 +482,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
 </div>
 <section id="F" aria-label="流程" inert></section>
 <section id="N" aria-label="流程分頁" inert></section>
-<div id="dock"><button type="button" id="settings"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></svg>設定</button><span id="qs"></span></div>
+<div id="dock"><button type="button" id="quickReview">驗收中心</button><button type="button" id="quickLearn">經驗庫</button><button type="button" id="settings"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></svg>設定</button><span id="qs"></span></div>
 <div id="pmenu" role="menu" hidden><div id="plans"></div><hr><div id="pnew"></div></div>
 <div id="mp" role="dialog" aria-label="模型和額度" hidden></div>
 <section id="T" aria-label="樹狀圖" inert>
@@ -1109,7 +1109,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     const pages = window.TFPages, call = async (...args) => { const r = await ctx.api(...args); if (r?.snapshot) acceptSnapshot(r.snapshot); return r; };
     let asks = [], asksAt = 0;
     const waiting = () => { if (Date.now() - asksAt > 150) { asks = confirms(); asksAt = Date.now(); } return asks; };
-    pages.mount($('N'), { project, call, toast: ctx.toast, ai: aiPair, pretty, image: loadImage, openCard: detail, openShot: (rel, label) => openShot({ rel, label }),
+    pages.mount($('N'), { project, openNode, call, toast: ctx.toast, ai: aiPair, pretty, image: loadImage, openCard: detail, openShot: (rel, label) => openShot({ rel, label }),
       target: c => { const n = treeIndex().byId.get(c.target); return n?.path || n?.name || c.id; },
       testing: c => liveView(c, 1).testing === true, view: id => liveView(project().cards.find(c => c.id === id) || { id }, 60), draw: drawView,
       lastLog: id => { const c = project().cards.find(x => x.id === id); return c ? plain(currentLogs(c).filter(l => !LOG_SKIP.test(l.text)).at(-1)?.text).split(/\r?\n/)[0].slice(0, 80) : ''; },
@@ -1121,8 +1121,17 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       busy: () => pages.features().filter(f => f.id === 'other').flatMap(f => f.w).filter(w => ['write', 'test'].includes(w.s)).length,
       working: n => { const s = { code: 'write', file: 'write', test: 'test' }[n.t]; return !!s && pages.features().some(f => f.w.some(w => w.s === s)); },
       rows: n => { const l = pages.alive(pages.features());
+        if (n.t === 'feat' && !l.length && project().featureIndex?.length) {
+          return [...new Set([...project().featureIndex.map(r=>r.group), ...(project().flow?.features||[]).map(f=>f.name)])].map(name=>[name,'']);
+        }
         return n.t === 'feat' && l.length ? l.map(f => [f.name, pages.ring(f.s, f.ai)]) : n.t === 'code' && l.some(f => f.w.length) ? l.flatMap(f => f.w).filter(w => w.s !== 'done').map(w => [w.name, pages.ring(w.s, w.ai)]) : null; } });
     page.addEventListener('pointerdown', e => { if (menuOpen && !e.target.closest('#pmenu,.m-plan')) planMenu(false); });
+    for(const [id,ixStart] of [['quickReview','review'],['quickLearn','learn']]){
+      $(id).onclick=()=>{
+        const n=project().flow.graph.nodes.find(n=>n.t==='feat'||n.t==='file');
+        if(n)openPage({...n,ixStart},$(id));else ctx.toast('請先加入功能或檔案節點');
+      };
+    }
     $('oF').onclick = () => openFlow(true);
     $('bi').innerHTML = window.TFFlowMap.ic('boss');
   }

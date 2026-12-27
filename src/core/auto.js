@@ -47,6 +47,8 @@ function startModel(provider, tier, settings, now = Date.now()) {
   return choose.model(provider, tier, settings);
 }
 
+const { category, efficiency } = require('./model-scores');
+
 function forTask(provider, card, experience, settings, now) {
   const { tier, why = tier } = card;
   if (settings.autoModel === false || !tier) return { model: firstModel(provider, settings, now) };
@@ -145,6 +147,18 @@ function pick({ card = {}, tier = card.tier, why = card.why, quotas = {}, sample
   if (available.some(q => q.provider === 'Claude') && claudeFree(settings, now))
     return choice('Claude', '今天 Claude 不用省，優先用 Claude');
   const [claude, gpt] = available;
+  if (task.category && tier && settings.autoModel !== false && settings.autoEscalate !== false) {
+    const ranked = available.map(q => efficiency(task, experience, q.provider,
+      forTask(q.provider, task, experience, settings, now).model));
+    if (ranked.every(Boolean)) {
+      ranked.sort((a,b) => b.rate - a.rate || a.retries - b.retries || a.tokens - b.tokens);
+      const [best, other] = ranked;
+      if (best.rate >= .8 && (best.rate > other.rate || best.retries < other.retries || best.tokens < other.tokens * .9))
+        return choice(best.provider, task.category + '交件經驗（通過率／平均重試／每次通過 Token）：' +
+          ranked.map(r => r.provider + ' ' + (r.model || '預設') + ' ' + r.count + ' 筆 ' +
+            Math.round(r.rate*100) + '%／' + r.retries.toFixed(1) + '／' + r.tokens).join('，'));
+    }
+  }
   const extensions = (card.ext || '(無)').split(',');
   function history(provider) {
     const { model } = forTask(provider, task, experience, settings, now);
@@ -181,14 +195,15 @@ async function snapshot(tree, settings, { force = true } = {}) {
   const previous = balance.samples(file);
   for (const q of Object.values(quotas)) {
     if (!q.known) continue;
-    const last = previous.findLast(r => r.provider === q.provider);
+    const last = previous.findLast(r => r.provider === q.provider && (r.account || 'default') === (q.account || 'default'));
     // addSample 會忽略數值相同的樣本，跨日仍須留下第一筆。
     if (last && last.h5 === q.h5 && last.week === q.week &&
         Date.parse(last.time) < new Date(q.time).setHours(0, 0, 0, 0)) {
       fs.appendFileSync(file, JSON.stringify(q) + '\n');
     } else balance.addSample(file, q);
   }
-  return { quotas, samples: balance.samples(file), now: Date.now() };
+  const samples = balance.samples(file).filter(r => (r.account || 'default') === (quotas[r.provider]?.account || 'default'));
+  return { quotas, samples, now: Date.now() };
 }
 
 async function autoStatus(tree, settings = {}) {
@@ -196,4 +211,4 @@ async function autoStatus(tree, settings = {}) {
   return ['Claude', 'GPT'].map(p => status(p, quotas, samples, settings, now, balance.ratio(samples, p)));
 }
 
-module.exports = { claudeFree, ladder, startModel, forTask, next, pick, snapshot, autoStatus };
+module.exports = { category, efficiency, claudeFree, ladder, startModel, forTask, next, pick, snapshot, autoStatus };
