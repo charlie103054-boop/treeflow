@@ -1,5 +1,6 @@
 /* 流程畫面，全部只作用在 #F 裡 */
 #F{position:absolute;inset:0;z-index:7;visibility:hidden;clip-path:circle(0 at calc(100% - 160px) 38px);background:radial-gradient(75% 60% at 50% 112%,rgba(44,104,184,.6),transparent 78%),linear-gradient(#040a18,#081a38);transition:clip-path .5s cubic-bezier(.6,0,.3,1),visibility 0s .5s;overflow:hidden}
+.pnow #F,.pnow #dock{transition:none!important}
 .pflow #F{visibility:visible;clip-path:circle(150% at calc(100% - 160px) 38px);transition:clip-path .7s cubic-bezier(.45,0,.15,1)}
 #F button{border:0;background:none;padding:0;color:inherit;font:inherit}
 #F svg{display:block}

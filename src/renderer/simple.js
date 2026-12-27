@@ -483,7 +483,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
 <section id="F" aria-label="流程" inert></section>
 <section id="N" aria-label="流程分頁" inert></section>
 <div id="dock"><button type="button" id="settings"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></svg>設定</button><span id="qs"></span></div>
-<div id="pmenu" role="menu" hidden><div id="plans"></div></div>
+<div id="pmenu" role="menu" hidden><div id="plans"></div><hr><div id="pnew"></div></div>
 <div id="mp" role="dialog" aria-label="模型和額度" hidden></div>
 <section id="T" aria-label="樹狀圖" inert>
  <div id="G"><header><button class="to-flow" id="tx">${BACK}</button><h2 id="tt"></h2></header><div id="W"></div>
@@ -613,9 +613,10 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   function quotaRows(p) {
     const why = modelBlock(p), left = quotaLeft(p), today = usage?.providers?.[p]?.today;
     const row = (name, x) => h('div', { class: 'qr' }, h('span', {}, name, x && when(x.reset) && h('small', {}, when(x.reset))), h('b', {}, x ? '剩 ' + percent(x.left) : checked ? '讀不到' : '讀取中'));
-    return [h('div', { class: 'qh' }, logo(p), aiTitle(p)),
+    const q = quotas.find(x => x.provider === p), num = (name, v) => Number.isFinite(v) && h('div', { class: 'qr' }, h('span', {}, name), h('b', {}, percent(v)));
+    return [h('div', { class: 'qh' }, logo(p), aiTitle(p), button(loading ? '讀取中' : '重新讀取', () => { fetchQuota(true); drawModels(); }, 'qre', { disabled: !!loading })),
       ...(why ? [h('p', { class: 'mo-body' }, why), button('去登入', () => { modelPop(false); loginKeys[p] ? ctx.api('localAI:login', loginKeys[p]) : ctx.openSettings('login'); }, 'chip')]
-        : [row('5 小時額度', left.h5), row('每週額度', left.week)]),
+        : [row('5 小時額度', left.h5), row('每週額度', left.week), num('今天還能用', q?.known && q.today?.left), num('用滿一次 5 小時，約佔每週', q?.known && q.weekPerWindow)]),
       h('div', { class: 'qr' }, h('span', {}, '今天用量'), h('b', {}, today == null ? '沒有紀錄' : fmtTok(today) + ' token')), heldText(p) && h('p', { class: 'mo-body soft' }, heldText(p))];
   }
   function drawModels(dir) {
@@ -713,13 +714,27 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     const at = rows.flatMap(q => [q?.h5ResetsAt, q?.weekResetsAt]).map(t => Date.parse(t)).filter(t => t > now);
     return at.length ? Math.min(Math.min(...at) - now + 5000, 6 * 3600000) : 0;
   }
+  // 讀一次要十幾秒：先畫上次讀到的，讀好再換；已經重置過的那一份不算數
+  function keepQuota() {
+    try { localStorage.setItem('tf-quota', JSON.stringify({ quotas: quotas.filter(q => q?.known), agy: agy?.known ? agy : null })); } catch {}
+  }
+  function lastQuota(now = Date.now()) {
+    if (checked || quotas.length) return;
+    let old;
+    try { old = JSON.parse(localStorage.getItem('tf-quota')); } catch {}
+    const live = t => Date.parse(t) > now;
+    if (Array.isArray(old?.quotas)) quotas = old.quotas.map(q => ({ ...q, h5: live(q.h5ResetsAt) ? q.h5 : null, week: live(q.weekResetsAt) ? q.week : null }));
+    if (Array.isArray(old?.agy?.buckets)) agy = { ...old.agy, buckets: old.agy.buckets.filter(b => live(b.resetsAt)) };
+  }
   function fetchQuota(force) {
     if (loading || !force && Date.now() - checked < 300000) return;
     const read = name => ctx.api(name, !!force).catch(e => ({ error: e.message }));
-    loading = Promise.all([read('quota:status'), read('quota:antigravity')]).then(([rows, buckets]) => {
+    loading = Promise.all([read('quota:status').then(rows => {
       quotas = Array.isArray(rows) ? rows : providers.slice(0, 2).map(provider => ({ provider, error: rows.error }));
-      agy = buckets;
+      if (page) drawQuota(); // 哪一家先讀到就先畫
+    }), read('quota:antigravity').then(r => { agy = r; if (page) drawQuota(); })]).then(() => {
       checked = Date.now();
+      keepQuota();
       if (!page) return;
       drawQuota();
       loadUsage(); // 保留線有沒有到，跟著一起更新
@@ -727,7 +742,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if (resetTimer) clearTimeout(resetTimer);
       const next = nextReset(quotas, Date.now());
       if (next) resetTimer = setTimeout(() => { if (page) fetchQuota(true); }, next);
-    }).finally(() => { loading = null; });
+    }).finally(() => { loading = null; if (page && popFrom && !$('mp').hidden) drawModels(); });
   }
   function health() {
     const owner = page;
@@ -746,10 +761,11 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if (box.key === key) return;
       const top = box.key ? box.scrollTop : planScroll;
       box.key = key;
-      box.replaceChildren(...rows.map(p => button([
+      box.replaceChildren(...rows.map(p => h('div', { class: 'prow' }, button([
         h('b', {}, p.name), !p.exists && h('span', { class: 'sm' }, '找不到資料夾')
       ], () => { planMenu(false); if (p.dir !== loadedFor) ctx.openProject(p.dir); }, 'plan',
-      { role: 'menuitem', title: p.name + '\n' + p.dir, disabled: !p.exists, 'aria-current': String(p.dir === loadedFor) })));
+      { role: 'menuitem', title: p.name + '\n' + p.dir, disabled: !p.exists, 'aria-current': String(p.dir === loadedFor) }),
+      button('移除', () => { planMenu(false); ctx.forgetProject(p); }, 'pdel', { role: 'menuitem', title: '從列表移除（不會刪除資料夾）', 'aria-label': '從列表移除 ' + p.name }))));
       box.scrollTop = top;
     };
     draw(plans);
@@ -1080,6 +1096,8 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     m.hidden = !on;
     page.querySelector('.m-plan')?.setAttribute('aria-expanded', String(on));
     if (!on) return;
+    $('pnew').replaceChildren(...[['新增方案', ctx.newProject], ['匯入或開啟資料夾', ctx.importProject]]
+      .map(([text, go]) => button(text, () => { planMenu(false); go(); }, 'plan', { role: 'menuitem' })));
     loadPlans();
     (m.querySelector('[aria-current=true]') || m.querySelector('button'))?.focus({ preventScroll: true });
   }
@@ -1811,12 +1829,16 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       if ($('plans').key) $('plans').scrollTop = planScroll;
       fitInput();
       update();
-      openFlow(true); // 點進方案先看到流程圖
+      page.classList.add('pnow'); // 點進方案先看到流程圖，不先閃一下對話
+      openFlow(true);
+      setTimeout(() => { if (owner === page) page.classList.remove('pnow'); }, 60);
       loadRefs();
       loadRelease();
       loadModel();
       pastLogs(owner);
       health();
+      lastQuota();
+      drawQuota();
       fetchQuota(false);
       quotaTimer = setInterval(() => fetchQuota(true), 300000);
       ctx.api('chat:messages').then(list => {
@@ -1828,7 +1850,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     });
     return page;
   }
-  return { render, update, unmount, isOn, displaySettings, openNode,
+  return { render, update, unmount, isOn, displaySettings, openNode, openPlans: () => { if (page) { openFlow(true); planMenu(true); } },
     resetChat() { messages = []; awaitingReply = false; refreshTimeline(); },
     refreshFile(id) { if (treeOpen && inspecting === id) openInspect(treeIndex().byId.get(id)); },
     _test: { loadPlans, quotaLines, refreshIdeas, reconcile, groupEntry, groups, visibleReply, reject, reassign, blocked, period, remaining, quotaText, fmtTok, liveView, ringTone, tightest, modelBlock, heldText, nextReset, families, prettyModel, offered, arc, quotaLeft, setChat: (m, u, c) => { chatModel = m; usage = u; catalog = c; }, setQuota: (q,a) => { quotas=q; agy=a; },

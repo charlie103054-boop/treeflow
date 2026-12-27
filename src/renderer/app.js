@@ -178,6 +178,38 @@ function confirmBox(title, text) {
 }
 
 // ---------- 首頁 ----------
+// 打開就進流程圖：先看指定的方案，再看列表第一個；一個都打不開才停在新增方案那頁
+async function openFirst(...dirs) {
+  state.home = await api('home');
+  const rows = state.home.projects.filter(p => p.exists);
+  const order = [...dirs.map(d => rows.find(p => p.dir === d)), ...rows].filter(Boolean);
+  for (const p of new Set(order)) {
+    try {
+      await openProject(p.dir);
+      return true;
+    } catch {} // api 已顯示原因，換下一個
+  }
+  await goHome();
+  return false;
+}
+async function newProject() {
+  const name = await prompt('新增方案', '方案名稱，例如：小遊戲');
+  if (!name?.trim()) return;
+  const snap = await api('project:create', name);
+  if (snap) openSnapshot(snap);
+}
+async function importProject() {
+  const snap = await api('project:import');
+  if (snap) openSnapshot(snap);
+}
+async function forgetProject(p) {
+  if (!await confirmBox('從列表移除', `只會從列表拿掉「${p.name}」，資料夾和檔案都不會刪除。`)) return false;
+  const mine = state.project?.dir === p.dir;
+  if (mine) await api('project:close'); // 還有任務在跑會擋下來
+  await api('project:forget', p.dir);
+  if (mine) await openFirst();
+  return true;
+}
 async function goHome() {
   openRequest++;
   if (state.project) {
@@ -251,7 +283,7 @@ function renderHome() {
         { class: 'home-actions' },
         nameInput,
         h('button', { class: 'primary', onclick: create }, '新增方案'),
-        h('button', { onclick: async () => { const s = await api('project:import'); if (s) openSnapshot(s); } }, '匯入資料夾或開啟既有方案')
+        h('button', { onclick: importProject }, '匯入資料夾或開啟既有方案')
       ),
       aiGuide(state.aiHealth) || window.TFQuota?.panel(),
       projects.length === 0
@@ -284,10 +316,7 @@ function renderHome() {
                       title: '從列表移除（不會刪除資料夾）',
                       onclick: async (e) => {
                         e.stopPropagation();
-                        if (await confirmBox('從列表移除', `只會從列表拿掉「${p.name}」，資料夾和檔案都不會刪除。`)) {
-                          await api('project:forget', p.dir);
-                          goHome();
-                        }
+                        if (await forgetProject(p)) goHome();
                       },
                     },
                     '移除'
@@ -499,7 +528,7 @@ async function openSettings(focusKey) {
         shortToggle(flowToggle(), '關閉後用原本的做法'),
         h('div', { class: 'btns' },
           h('button', { title: '重新掃描這個方案的資料夾', onclick: () => { closeModal(); rescanFolder(); } }, '重新掃描資料夾'),
-          h('button', { title: '回到首頁切換、新增、匯入或移除方案', onclick: () => { closeModal(); goHome(); } }, '換或新增方案'),
+          h('button', { title: '打開左上角的方案選單，可以切換、新增、匯入或移除', onclick: () => { closeModal(); window.TFSimple.openPlans(); } }, '換或新增方案'),
           h('button', { title: '開啟 Roblox 測試與發布', onclick: () => { closeModal(); window.TFSimple.openNode(undefined, 'Roblox 測試與發布'); } }, '測試與發布'))),
       h('section', { class: 'settings-display' }, ...display),
       h('section', {},
@@ -852,7 +881,7 @@ function closeSheet() {
 
 // 外掛模組（flow.js、chat.js）共用的工具
 function uiCtx() {
-  return { goHome, openProject, confirmBox, renderFileDetail, renderBranchDetail,
+  return { goHome, openProject, newProject, importProject, forgetProject, confirmBox, renderFileDetail, renderBranchDetail,
     addBranch, pickFiles, cardForm, quickCardForm, editNode, removeNode, closeSheet, dropHandlers, isPrivate, setPrivate, openSettings, rescanFolder, state, h, api, select, render, setSnapshot, toast, fmtTokens, findNode, pathName, modelLabel, time };
 }
 
@@ -1568,7 +1597,7 @@ document.addEventListener('drop', (e) => e.preventDefault());
 let sheetFrom = null;
 function render() {
   try {
-    localStorage.setItem('tf-resume', JSON.stringify({ dir: state.project?.dir || null, selected: state.selected }));
+    if (state.project) localStorage.setItem('tf-resume', JSON.stringify({ dir: state.project.dir, selected: state.selected }));
   } catch {}
   const app = document.getElementById('app');
   const scroll = document.querySelector('.sheet-body')?.scrollTop || 0;
@@ -1652,7 +1681,6 @@ async function boot() {
   window.TFQuota?.init(uiCtx());
   loadModels();
   window.TFStatus?.init(uiCtx());
-  await goHome();
   window.TFFlow?.init?.(uiCtx());
   window.TFFileAgent?.init?.(uiCtx());
   window.TFWorkflow?.init?.(uiCtx());
@@ -1660,18 +1688,11 @@ async function boot() {
   window.tf.ready?.();
   const info = st && st.ok ? st.data : {};
   if (info.notice) toast(info.notice, true);
-  if (info.justUpdated) {
-    toast('已更新到新版本');
-    // 回到更新前開著的方案與分頁
-    const dir = (saved && saved.dir) || info.resumeDir;
-    if (dir) {
-      try {
-        await openProject(dir);
-        if (saved?.selected?.kind === 'card') await select(saved.selected.kind, saved.selected.id);
-        else render();
-      } catch {}
-    }
-  }
+  if (info.justUpdated) toast('已更新到新版本');
+  // 回到上次開著的方案；剛更新完還會接回打開的任務卡
+  const opened = await openFirst(saved?.dir, info.resumeDir);
+  if (opened && info.justUpdated && saved?.selected?.kind === 'card' && state.project.dir === saved.dir) await select('card', saved.selected.id).catch(() => {});
+  if (!healthAsked) checkAI();
 }
 
 boot();
