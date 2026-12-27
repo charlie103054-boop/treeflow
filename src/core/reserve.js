@@ -33,7 +33,7 @@ async function check(provider, force = false) {
 const back = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const failed = hit => ({ ok: false, quota: true, until: hit.until, error: hit.reason + '，' + back(hit.until) + ' 恢復', result: null, events: [], usage: undefined });
 
-// start(watch) 負責真正啟動。使用者自己送出的訊息可用 ignoreReserve，保留的額度本來就是留給使用者的。
+// Account selection is pinned for the child lifetime, including mid-run quota checks.
 function guarded(provider, options, start) {
   const accounts = require('./accounts');
   const profiles = accounts.homes(provider);
@@ -66,11 +66,11 @@ function guarded(provider, options, start) {
       }
     }, every);
     timer.unref?.();
-    return start({
+    return Promise.resolve().then(() => start({
       spawned: c => { child = c; },
       // 工具結果已回來、或一個項目做完，才是可以停的地方。
       event: ev => { if (ev?.type === 'user' || ev?.type === 'item.completed') kill(); },
-    }, profile).then(async res => {
+    }, profile)).then(async res => {
       if (!killed) return res;
       const next = profiles.length && await read(provider,true).catch(()=>null);
       const accountChanged = !!(next?.known && !line(next,settings()) && next.account !== profile?.id);

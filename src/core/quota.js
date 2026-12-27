@@ -221,8 +221,10 @@ function read(provider, cmd, force, spawn, profile) {
   const entry = cache.get(key);
   if (!force && entry?.cmd === cmd && Date.now() < entry.until) return entry.value;
   const fail = () => unknown(provider);
-  const value = query(provider, cmd, spawn, accounts.environment(provider,profile,childEnv())).catch(fail).then(async first => {
-    if (profile || provider !== 'Claude' || first.known) return first;
+  const env = accounts.environment(provider,profile,childEnv());
+  const primary = !profile && provider === 'Claude' && accounts.homes(provider).length;
+  const value = query(provider, cmd, spawn, primary ? require('./claude').claudeEnv(env) : env).catch(fail).then(async first => {
+    if (profile || primary || provider !== 'Claude' || first.known) return first;
     const env = require('./claude').claudeEnv(childEnv());
     if (env.CLAUDE_CODE_OAUTH_TOKEN) {
       const second = await query(provider, cmd, spawn, env).catch(fail);

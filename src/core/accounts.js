@@ -30,7 +30,7 @@ async function select(provider, settings, read, profiles = homes(provider)) {
   const line = require('./reserve').line;
   if (!first.known || !line(first,settings)) return first;
   for (const profile of profiles) {
-    const q = await read(profile).catch(()=>null);
+    const q = await Promise.resolve().then(()=>read(profile)).catch(()=>null);
     if (q?.known && !line(q,settings)) return {...q, account:profile.id};
   }
   return first;
