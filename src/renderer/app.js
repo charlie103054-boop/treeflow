@@ -709,8 +709,13 @@ async function openSettings(focusKey) {
 let openRequest = 0;
 async function openProject(dir) {
   const request = ++openRequest;
-  const snap = await api('project:open', dir);
-  if (request === openRequest) openSnapshot(snap);
+  document.body.classList.add('tf-switching');
+  try {
+    const snap = await api('project:open', dir);
+    if (request === openRequest) openSnapshot(snap);
+  } finally {
+    if (request === openRequest) document.body.classList.remove('tf-switching');
+  }
 }
 
 async function rescanFolder() {

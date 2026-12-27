@@ -54,7 +54,11 @@ window.TFIndex = (() => {
     const match = (...s) => s.join(' ').toLowerCase().includes(q);
     const button = (a,v,t) => '<button type="button" data-a="'+a+'" data-v="'+esc(v)+'">'+esc(t)+'</button>';
     const file = path => nodes.has(path) ? '<div class="ix-path">'+button('ixFile',nodes.get(path).id,path.split('/').pop())+button('ixImpact',path,'關聯 '+links.get(path).length)+'</div>' : '<small>樹上缺漏 · '+esc(path)+'</small>';
-    const card = c => button('card',c.id,c.id+'　'+c.goal+'　· '+c.status);
+    const card = c => {
+      const run=c.attempts?.findLast(a=>a.runsDetail?.length)?.runsDetail.at(-1);
+      const owner=c.status==='進行中'?c:run||c.usage||c;
+      return button('card',c.id,[c.id+'　'+c.goal,c.status,[owner.provider,owner.model].filter(Boolean).join(' ')].filter(Boolean).join(' · '));
+    };
     const keys=new Map(); const key = r => { if(!keys.has(r)) keys.set(r,[r.group,r.name,r.desc,r.tag,...r.files,...r.cards.map(id=>id+' '+cards.get(id)?.goal)].join(' '));return keys.get(r); };
     const folder = (name,items,open) => '<details'+(open?' open':'')+'><summary>'+esc(name)+' <small>'+items.length+'</small></summary>'+items.join('')+'</details>';
     const groups = new Map();
@@ -74,8 +78,9 @@ window.TFIndex = (() => {
         const name=names.get(g.node)||(g.node===p.root?.id?'整個方案':'分支紀錄');
         if(!match(name,g.kind,g.action,...g.agents,...g.refs,...(g.notes||[]).map(n=>n.text)))continue;
         add(g.refs.length>1?'優先改善':'案例紀錄',()=>{
-          const refs=g.refs.map(id=>cards.has(id)?card(cards.get(id)):esc(id)).join(' ');
-          const notes=(g.notes||[]).slice(-6).reverse().map(n=>'<details><summary>'+esc(n.id)+' · '+esc(n.who)+' · 第 '+esc(n.run)+' 輪提案</summary><p>'+esc(n.text).replaceAll('\n','<br>')+'</p></details>').join('');
+          const label=id=>jobs.get(id)?.name||jobs.get(id)?.goal?.slice(0,60)||(/^J-\d+$/.test(id)?'功能任務':id);
+          const refs=g.refs.map(id=>cards.has(id)?card(cards.get(id)):esc(label(id))).join(' ');
+          const notes=(g.notes||[]).slice(-6).reverse().map(n=>'<details><summary>'+esc(label(n.id))+' · '+esc(n.who)+' · 第 '+esc(n.run)+' 輪提案</summary><p>'+esc(n.text).replaceAll('\n','<br>')+'</p></details>').join('');
           const checks=g.checks?.length?'<p>同項檢查重跑通過 · '+esc(g.checks.join('、'))+'</p>':'';
           const proof=g.refs.map(id=>jobs.get(id)?.verification).filter(Boolean).map(renderProof).join('');
           return '<article class="ix-case"><h3>'+esc(g.kind)+' · '+esc(name)+'</h3><small>'+esc(g.agents.join('、'))+'　'+g.refs.length+' 筆紀錄　'+esc(g.status)+'</small><p>'+esc(g.action)+'</p>'+checks+notes+proof+refs+'</article>';
@@ -83,9 +88,15 @@ window.TFIndex = (() => {
       }
     } else if(mode==='review'){
       info='<small>分開顯示程式檢查與實際試玩。打勾仍由你決定。</small>';
+      const assigned=new Set((p.flow?.jobs||[]).flatMap(j=>j.cards||[]));
+      for(const c of cards.values())if(!assigned.has(c.id)&&['卡住','驗收中','等待額度'].includes(c.status)&&match(c.id,c.goal,c.status)){
+        const reason=c.attempts?.at(-1)?.runsDetail?.at(-1)?.reason;
+        add(c.status,()=>'<article class="ix-case">'+card(c)+(reason?'<p>'+esc(reason)+'</p>':'')+'</article>');
+      }
       for(const j of p.flow?.jobs||[]){
-        if(!match(j.name,j.id,j.status,j.ask))continue;
-        add(j.status,()=>'<article class="ix-case"><h3>'+esc(j.id)+'　'+esc(j.name)+'</h3><p>'+esc(j.ask||j.why||'尚無驗收意見')+'</p>'+renderProof(j.verification)+(j.cards||[]).filter(id=>cards.has(id)).map(id=>card(cards.get(id))).join('')+'</article>');
+        const goal=String(j.goal||j.work?.[0]?.what||'').split(/[。\n]/)[0].slice(0,120);
+        if(!match(goal,j.name,j.id,j.status,j.ask))continue;
+        add(j.status,()=>'<article class="ix-case"><h3>'+esc(j.name||goal||'待驗收功能')+'</h3>'+(j.name&&goal&&goal!==j.name?'<p>'+esc(goal)+'</p>':'')+'<p>'+esc(j.ask||j.why||'尚無驗收意見')+'</p>'+renderProof(j.verification)+(j.cards||[]).filter(id=>cards.has(id)).map(id=>card(cards.get(id))).join('')+'</article>');
       }
     } else if(mode==='play'){
       const cases=p.featureIndex.map((r,i)=>({r,i,...result(p,r)})).filter(c=>typeof c.r.check==='string'&&c.r.check);

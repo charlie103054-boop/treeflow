@@ -273,9 +273,9 @@ window.TFSimple = (() => {
       const redo = why => { if (why) return call('flow:back', why); ctx.toast('先在上面寫一句要怎麼改'); };
       if (j.status === '等你確認') out.push({ key: 'job-' + j.id, kind: j.fresh ? '新功能，要開始做嗎？' : '改原本的功能，要開始做嗎？', title: j.name, hint: [j.goal, ...(j.criteria || []).map(c => '・' + c)].join('\n'),
         yes: '開始做', onYes: () => call('flow:confirm'), no: '先不要', onNo: () => call('flow:cancel') });
-      if (j.status === '等你打勾') out.push({ key: 'job-' + j.id, kind: '做好了，看看可不可以', title: j.name, hint: j.ask, shots: j.shots,
+      if (j.status === '等你打勾') out.push({ key: 'job-' + j.id, kind: '做好了，看看可不可以', title: j.name || j.goal, hint: [j.goal?.split(/[。\n]/)[0].slice(0,120),j.ask].filter(Boolean).join('\n'), shots: j.shots,
         answer: true, place: '哪裡要改（退回才要寫）', yes: '打勾', onYes: () => call('flow:tick'), no: '退回', onNo: redo });
-      if (j.status === '等你決定') out.push({ key: 'job-' + j.id, kind: '卡住了，要你決定', title: j.name, hint: j.ask,
+      if (j.status === '等你決定') out.push({ key: 'job-' + j.id, kind: '卡住了，要你決定', title: j.name || j.goal, hint: [j.goal?.split(/[。\n]/)[0].slice(0,120),j.ask].filter(Boolean).join('\n'),
         answer: true, place: '要怎麼改', yes: '照這樣繼續', onYes: redo, no: '取消這個功能', onNo: () => call('flow:cancel') });
     }
     for (const r of p.specRequests || []) if (!r.approved) out.push({ key: 'spec-' + r.id, kind: '要改鎖定規格', title: r.file, hint: r.cardId + '：' + r.reason,
@@ -561,6 +561,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     if (!page || !chatModel) return;
     const p = chatModel.provider, name = prettyModel(p, chatModel.using);
     $('mb').replaceChildren(logo(p), h('span', { class: 'mn' }, name));
+    if (flowOpen) window.TFFlowMap?.refresh(true);
     $('mb').setAttribute('aria-label', '主管 AI 用 ' + aiTitle(p) + ' ' + name + '，點開換模型');
     if (!$('mp').hidden) drawModels();
   }
@@ -1113,9 +1114,30 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       target: c => { const n = treeIndex().byId.get(c.target); return n?.path || n?.name || c.id; },
       testing: c => liveView(c, 1).testing === true, view: id => liveView(project().cards.find(c => c.id === id) || { id }, 60), draw: drawView,
       lastLog: id => { const c = project().cards.find(x => x.id === id); return c ? plain(currentLogs(c).filter(l => !LOG_SKIP.test(l.text)).at(-1)?.text).split(/\r?\n/)[0].slice(0, 80) : ''; },
-      asks: n => confirms().filter(a => askNode(a) === n.id), askCard: a => confirmCard(a),
+      asks: n => n.inbox ? mailbox() : confirms().filter(a => askNode(a) === n.id), askCard: a => confirmCard(a),
       closed: () => { $('F').inert = $('dock').inert = !flowOpen; if (flowOpen) window.TFFlowMap.refresh(); } });
+    function mailbox(){
+      const list=confirms();
+      for(const c of project().cards) if(c.status==='卡住'&&!c.decision){
+        const last=c.attempts?.at(-1);
+        list.push({key:'card-'+c.id,title:c.goal,kind:c.status+' · '+aiName(c),
+          hint:[last?.reason,last?.runsDetail?.at(-1)?.reason].find(r=>r&&r!=='通過')||'查看檢查紀錄與修改內容',yes:'查看任務卡',
+          onYes:()=>{pages.close(); detail(c.id)}});
+      }
+      return list;
+    }
     window.TFFlowMap.mount($('F'), { toast: ctx.toast, confirm: ctx.confirmBox, page: openPage, fixed: () => ctx.state.home?.packaged === true, menu: () => planMenu(!menuOpen), openCard: detail, call,
+      project, desk:()=>{
+        const d=window.TFCanvas.data(project(),aiName,mailbox());
+        if(chatModel)d.models.boss=[chatModel.provider,chatModel.using].filter(Boolean).join(' ');
+        return d;
+      },
+      station:(mode,el)=>{
+        const nodes=project().flow.graph.nodes, inbox=mode==='mail';
+        const anchor=nodes.find(n=>n.t===(inbox?'ok':'feat'));
+        openPage({...anchor,id:anchor?.id||'desk',t:inbox?'ok':'feat',inbox,
+          n:el.querySelector('b').textContent,ixStart:mode==='group'?'feat':mode,ixQuery:el.dataset.group},el);
+      },
       // 流程自己的工作已經算在圖示上，這裡只補其他要你處理的事
       todo: n => waiting().filter(a => !a.key.startsWith('job-') && askNode(a) === n.id).length,
       busy: () => pages.features().filter(f => f.id === 'other').flatMap(f => f.w).filter(w => ['write', 'test'].includes(w.s)).length,
@@ -1321,7 +1343,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
   }
   const TROUBLE = /失敗|錯誤|卡住|額度|未登入|未安裝|失效|滿載|暫停|無法|讀不到/;
   function refreshTimeline() {
-    if (!page?.isConnected) return;
+    if (!page?.isConnected || flowOpen) return;
     const log = $('log'), top = log.scrollTop, bottom = log.scrollHeight - top - log.clientHeight < 40;
     const p = project(), entries = [], idx = filter && treeIndex();
     if (filter && !idx.byId.has(filter)) filter = null;

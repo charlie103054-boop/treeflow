@@ -343,7 +343,7 @@ function attach(project, restore = false) {
       const wake = project.runner.queue.length && !confirmationOnly(previous, next);
       previous = next;
       if (wake) project.runner.pump();
-      pushProject();
+      if (current === project) send('project:changed', snapshot);
     },
     (entry) => send('log', entry),
     project.runner,

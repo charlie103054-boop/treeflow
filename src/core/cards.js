@@ -184,10 +184,16 @@ function validate(card) {
   return card;
 }
 
+// Reuse parsed data when switching projects. Validate file identity on every read.
+const recentStores = new Map();
 class CardStore {
   constructor(projectDir) {
-    this.parsed = new Map();
     this.dir = path.join(projectDir, '.tree', 'cards');
+    const key = path.resolve(this.dir);
+    this.parsed = recentStores.get(key) || new Map();
+    recentStores.delete(key);
+    recentStores.set(key, this.parsed);
+    if (recentStores.size > 4) recentStores.delete(recentStores.keys().next().value);
   }
 
   file(id) {

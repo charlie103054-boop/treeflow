@@ -39,7 +39,7 @@ window.TFFlowMap = (() => {
   const q = s => root.querySelector(s);
   const nodeEl = id => q(`.m-nd[data-id="${id}"]`);
 
-  const SHELL = `<div class="m-g"><div class="m-w"><svg class="m-e"></svg><div class="m-l"></div><div class="m-n"></div></div></div>
+  const SHELL = `<div class="m-g"><div class="m-w"><svg class="m-e"></svg><div class="m-l"></div><div class="m-n"></div><nav class="tf-stations" aria-label="工作畫布"></nav></div></div>
 <header><div><button type="button" class="m-plan" aria-haspopup="menu" aria-expanded="false"><span></span>${line('M7 10l5 5 5-5')}</button><p class="m-say soft sm" role="status"></p></div></header>
 <div class="m-pop" hidden></div><div class="m-pal" hidden></div>
 <div class="m-dock"><button type="button" class="m-btn m-edit">改流程</button><button type="button" class="m-btn m-add" aria-expanded="false">${PLUS}加圖示</button><button type="button" class="ib m-undo" aria-label="復原" title="復原">${line('M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3')}</button><button type="button" class="ib m-fit" aria-label="看整張" title="看整張">${line('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button type="button" class="ib m-reset" aria-label="回到原本的流程" title="回到原本的流程">${line('M4 5v5h5M4.5 10a8 8 0 1 1-.4 4')}</button><button type="button" class="m-btn m-done">完成</button></div>
@@ -69,17 +69,27 @@ window.TFFlowMap = (() => {
     by = Object.fromEntries(S.nodes.map(n => [n.id, n]));
     S.edges = S.edges.filter(e => by[e.a] && by[e.b]);
     const focus = document.activeElement?.closest?.('.m-nd')?.dataset.id;
-    q('.m-n').innerHTML = S.nodes.map(n => {
+    const desk = io.desk?.();
+    const markup = S.nodes.map(n => {
       const list = io.rows(n) || rows(n), jobs = here(n.id);
       const extra = Math.max(0, list.length - 3), wait = jobs.filter(waits).length + io.todo(n);
       return `<div class="m-nd ${HUMAN.includes(n.t) ? 'hu ' : ''}${list.length ? 'gp ' : ''}${sel === n.id ? 'sel ' : ''}${mood(n.id) || (io.todo(n) ? 'ask' : io.working(n) ? 'act' : '')}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.n)}${wait ? '，有 ' + wait + ' 件等你' : ''}">${ic(n.t)}<b>${esc(n.n)}</b>` +
         (n.t === 'lib' ? `<small>${flow?.library ?? 0} 個函式</small>` : '') +
         (list.length ? `<div class="m-ms">${list.slice(0, 3).map(([t, i]) => `<div><span>${esc(t)}</span>${i}</div>`).join('')}${extra ? `<div class="more">還有 ${extra} 個</div>` : ''}</div>` : '') +
+        (desk?.models[n.t] ? '<small class="tf-model" title="'+esc(desk.models[n.t])+'">'+esc(desk.models[n.t])+'</small>' : '') +
         (wait ? `<i class="m-dot">${wait}</i>` : '') +
         [0, 1, 2, 3].map(i => `<i class="m-p p${i}"></i>`).join('') + '</div>';
     }).join('');
+    const host=q('.m-n');
+    if (host.rendered !== markup) { host.innerHTML = markup; host.rendered = markup; }
     if (focus) nodeEl(focus)?.focus({ preventScroll: true });
-    for (const n of S.nodes) { const e = nodeEl(n.id); box[n.id] = { w: e.offsetWidth, h: e.offsetHeight }; place(n, e); }
+    const pairs = S.nodes.map(n=>[n,nodeEl(n.id)]);
+    for (const [n,e] of pairs) box[n.id] = { w:e.offsetWidth, h:e.offsetHeight };
+    for (const [n,e] of pairs) place(n,e);
+    if (desk && pairs.length) {
+      const r=S.nodes.map(rect), left=Math.min(...r.map(a=>a.l));
+      window.TFCanvas.render(q('.tf-stations'),io.project(),desk,left,Math.max(...r.map(a=>a.b))+92,Math.max(970,Math.max(...r.map(a=>a.r))-left));
+    }
     wires();
     q('.m-undo').disabled = !hist.length;
     const bad = flow?.problems || [], todo = live().filter(waits).length + S.nodes.reduce((s, n) => s + io.todo(n), 0), quota = live().filter(j => !waits(j) && j.waitUntil > Date.now()),
@@ -135,10 +145,11 @@ window.TFFlowMap = (() => {
     const w = q('.m-g').clientWidth, h = q('.m-g').clientHeight;
     if (!w || !S.nodes.length) return;
     const r = S.nodes.map(rect), l = Math.min(...r.map(a => a.l)), t = Math.min(...r.map(a => a.t)), W = Math.max(...r.map(a => a.r)) - l, H = Math.max(...r.map(a => a.b)) + 50 - t;
-    let k = Math.min((w - 56) / W, (h - 190) / H, 1.15);
+    const height = H + (io.desk ? 50 + q('.tf-stations').offsetHeight : 0);
+    let k = Math.min((w - 56) / W, (h - 190) / height, 1.15);
     const small = k < .5;
-    if (small) k = clamp((h - 190) / H, .5, .72);
-    V = { k, x: small ? 24 - l * k : (w - W * k) / 2 - l * k, y: Math.max(92, (h - H * k) / 2) - t * k };
+    if (small) k = clamp((h - 190) / height, .5, .72);
+    V = { k, x: small ? 24 - l * k : (w - W * k) / 2 - l * k, y: Math.max(83, (h - height * k) / 2 - 10) - t * k };
     view(smooth);
   }
   const world = (x, y) => { const g = q('.m-g').getBoundingClientRect(); return { x: (x - g.left - V.x) / V.k, y: (y - g.top - V.y) / V.k }; };
@@ -283,9 +294,25 @@ window.TFFlowMap = (() => {
   function enter(n) { if (editing) pick(n.id); else io.page(n, nodeEl(n.id)); }
   function bind() {
     const g = q('.m-g');
+    q('.tf-stations').onclick=e=>{
+      const b=e.target.closest('[data-station]');
+      if(b?.dataset.station==='expand'){
+        const items=b.nextElementSibling;
+        items.hidden=!items.hidden;
+        b.setAttribute('aria-expanded',String(!items.hidden));
+        if(!items.hidden){
+          const bottom=items.getBoundingClientRect().bottom-g.getBoundingClientRect().bottom+78;
+          V.y-=Math.max(0,Math.min(bottom,b.getBoundingClientRect().top-105));
+          view(true);
+        }
+        return;
+      }
+      if(b)io.station(b.dataset.station,b);
+    };
     // 瀏覽器自己的拖曳會打斷連線和移動
     g.addEventListener('dragstart', e => e.preventDefault());
     g.addEventListener('pointerdown', e => {
+      if(e.target.closest('[data-station]'))return;
       shut();
       pointers.set(e.pointerId, e);
       try { g.setPointerCapture(e.pointerId); } catch {}
@@ -419,7 +446,8 @@ window.TFFlowMap = (() => {
     // 圓圈的狀態變了才重畫，免得轉圈一直從頭開始
     refresh(quiet) {
       if (!open || act || !S) return;
-      const now = JSON.stringify(S.nodes.map(n => [io.rows(n), io.todo(n), io.working(n)]));
+      const desk=io.desk?.();
+      const now = JSON.stringify([S.nodes.map(n => [io.rows(n), io.todo(n), io.working(n)]),desk?.models,desk?.asks.map(a=>a.key),desk?.blocked.map(c=>c.id),desk?.quota.length,io.project?.().lessons?.length]);
       if (now === seen && quiet) return;
       seen = now;
       if (!editing) draw();

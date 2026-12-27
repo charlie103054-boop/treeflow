@@ -1293,7 +1293,7 @@ class Runner extends EventEmitter {
           const local = require('./local-edits');
           const batch = calls === 1 && !sessionId && !viewImages && !refShots.length &&
             !renderOn && !skill.manual && !card.ref.length && settings.localEdits !== false &&
-            /^新增/.test(card.goal) && local.prepare(scope, card);
+            card.humanReview && /^新增/.test(card.goal) && local.prepare(scope, card);
           res = await claude.runClaude({
             cmd: this.settings.claudeCmd || 'claude',
             args: batch ? ['-p','--output-format','stream-json','--verbose','--strict-mcp-config',
@@ -1373,19 +1373,21 @@ class Runner extends EventEmitter {
           if (res.result && res.result.session_id) sessionId = res.result.session_id;
           ledger.add(totals, res.usage || usageOf(res.result));
           if (batch && res.ok && !slot.stopped) {
-            const applied = local.apply(batch, replyText(res), scope);
-            if (!applied) {
+            let applied;
+            try { applied = local.apply(batch, replyText(res), scope); }
+            catch (e) { res.ok=false; res.error=e.message; this.log(cardId,'error',e.message); }
+            if (res.ok && !applied) {
               this.log(cardId,'info','局部資料不足，未寫檔，改回原流程');
               sessionId = null;
               runs--; stageRuns--; runsDetail.pop();
               continue;
             }
-            for (const f of applied.changes) {
+            for (const f of applied?.changes||[]) {
               usedPaths.add(norm(f.file));
               rec.diff(this.previewRel(f.file),f.text,f.next);
             }
-            res.result.result = applied.reply;
-            this.log(cardId,'info','局部讀取後套用 ' + applied.changes.length + ' 份修改');
+            if(applied) res.result.result = applied.reply;
+            if(applied) this.log(cardId,'info','局部讀取後套用 ' + applied.changes.length + ' 份修改');
           }
         }
       } finally {

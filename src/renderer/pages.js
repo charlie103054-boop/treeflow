@@ -196,7 +196,7 @@ window.TFPages = (() => {
     ok: () => '',
     ai: () => { const l = data.filter(f => f.at === cur.id && f.s === 'test'); return l.length ? `<div class="n-gr">${l.map(fCard).join('')}</div>` : none(esc(node()?.d || '')); },
   };
-  const node = () => io.project().flow?.graph.nodes.find(n => n.id === cur?.id);
+  const node = () => cur?.inbox ? cur : io.project().flow?.graph.nodes.find(n => n.id === cur?.id);
 
   // 換位置的小卡滑過去；自動測試做完的淡出
   function swap(body, html) {
@@ -261,12 +261,12 @@ window.TFPages = (() => {
     const r = el?.getBoundingClientRect();
     if (r) { root.style.setProperty('--x', r.left + r.width / 2 + 'px'); root.style.setProperty('--y', r.top + r.height / 2 + 'px'); }
     clearTimeout(wait); asking++;
-    ixQuery = ''; ixPage=0; ixFilter='全部';
+    ixQuery = n.ixQuery || ''; ixPage=0; ixFilter='全部';
     ixMode = n.ixStart || (n.t === 'file' ? (writing().length ? 'live' : 'file') : (alive(data).length ? 'live' : 'feat'));
     cur = n; sub = ''; drawn = askKey = ' '; query = ''; found = null; TP.clear();
     q('.n-ic').innerHTML = window.TFFlowMap.ic(n.t);
     q('.n-gear').hidden = !['feat', 'code', 'taste', 'test', 'ai'].includes(n.t);
-    q('.n-find').hidden = n.t !== 'lib'; q('.n-find').value = '';
+    q('.n-find').hidden = n.t !== 'lib'; q('.n-find').value = ixQuery;
     q('.n-in').classList.toggle('wide', ['feat', 'split', 'code', 'file', 'ai'].includes(n.t));
     root.classList.add('on'); root.inert = false;
     q('.n-body').replaceChildren();

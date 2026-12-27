@@ -34,6 +34,7 @@ function prepare(scope,card){
   return {files,prompt:'\n【局部原始碼】\n'+source+'\n【結束原始碼】\n用一個 \x60\x60\x60patch 區塊回傳 JSON 陣列 [{"file":0,"after":12,"code":"要插入的完整行"}]。file 為 # 編號，after 為上面顯示的原始行號，全部同時插入，不要呼叫工具。需刪改現有行或資訊不足時只回 NEED_CONTEXT。'};
 }
 function apply(batch,reply,scope){
+  if(typeof reply!=='string'||/完成度[：:]\s*未完成/.test(reply)||(reply.match(/\x60\x60\x60patch/g)||[]).length!==1)return;
   const match=reply.match(/\x60\x60\x60patch\s*([\s\S]*?)\x60\x60\x60/);
   if(!match||reply.includes('NEED_CONTEXT'))return;
   let edits;
@@ -41,7 +42,7 @@ function apply(batch,reply,scope){
   if(!Array.isArray(edits)||!edits.length||edits.length>40)return;
   const grouped=new Map();
   for(const e of edits){
-    if(!e||!Number.isInteger(e.file)||!Number.isInteger(e.after)||typeof e.code!=='string'||!e.code.trim()||e.code.length>12000)return;
+    if(!e||!Number.isInteger(e.file)||!Number.isInteger(e.after)||typeof e.code!=='string'||e.code.includes('\0')||!e.code.trim()||e.code.length>12000)return;
     const f=batch.files[e.file];
     if(!f||!f.part.split('\n').some(l=>l.startsWith(e.after+' ')))return;
     if(!grouped.has(f))grouped.set(f,[]);
