@@ -9,15 +9,16 @@ const allowed=(scope,file)=>isWithin(scope.projectDir,file) && fs.lstatSync(file
 // Select only source lines surrounding named symbols. Never treat external text as a path.
 function excerpt(text,query){
   const lines=text.split(/\r?\n/),keep=new Set();
-  const terms=new Set(query.match(/[A-Za-z_]\w{4,}/g)||[]);
+  const words=lines.map(s=>s.match(/[A-Za-z_]\w{4,}/g)||[]);
+  const terms=new Set((query.match(/[A-Za-z_]\w{4,}/g)||[]).filter(t=>words.filter(w=>w.includes(t)).length<=6));
   function take(i,n){for(let k=Math.max(0,i);k<Math.min(lines.length,i+n);k++)keep.add(k)}
   lines.forEach((s,i)=>{
     const def=s.match(/^\s*(?:local\s+)?function\s+([\w.:]+)/)?.[1]?.split(/[.:]/).pop();
-    if(def && terms.has(def))take(i,25);
-    else if((s.match(/[A-Za-z_]\w{4,}/g)||[]).some(w=>terms.has(w)))take(i-2,6);
-    if(/^\s*local\s+\w+\s*=\s*\{\s*\}/.test(s)&&i<15)take(i,10);
+    if(def && terms.has(def))take(i,20);
+    else if(words[i].some(w=>terms.has(w)))take(i-1,6);
   });
-  return [...keep].sort((a,b)=>a-b).slice(0,75).map(i=>(i+1)+' '+lines[i]).join('\n');
+  if(!keep.size && /^\s*local\s+\w+\s*=\s*\{\s*\}/m.test(lines.slice(0,8).join('\n')))take(0,10);
+  return [...keep].sort((a,b)=>a-b).slice(0,55).map(i=>(i+1)+' '+lines[i]).join('\n');
 }
 function prepare(scope,card){
   if(scope.writeDirs?.length||scope.write.length<2||scope.write.length>6||scope.read?.length||scope.readDirs?.length)return;
