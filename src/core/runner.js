@@ -1290,10 +1290,16 @@ class Runner extends EventEmitter {
               if (after !== p.before) rec.diff(this.previewRel(p.file), p.before, after);
             }
           };
+          const local = require('./local-edits');
+          const batch = calls === 1 && !sessionId && !viewImages && !refShots.length &&
+            !renderOn && !skill.manual && !card.ref.length && settings.localEdits !== false &&
+            /^新增/.test(card.goal) && local.prepare(scope, card);
           res = await claude.runClaude({
             cmd: this.settings.claudeCmd || 'claude',
-            args: sessionId ? [...baseArgs, '--resume', sessionId] : baseArgs,
-            input: priv.mask(this.tree.dir, maskAnthropic(prompt)),
+            args: batch ? ['-p','--output-format','stream-json','--verbose','--strict-mcp-config',
+              '--tools','','--disable-slash-commands','--max-turns','1','--model',modelName,
+              '--append-system-prompt-file',rulesPath] : sessionId ? [...baseArgs, '--resume', sessionId] : baseArgs,
+            input: priv.mask(this.tree.dir, maskAnthropic(prompt + (batch ? batch.prompt : ''))),
             cwd: this.tree.dir,
             env: { ELECTRON_RUN_AS_NODE: '1', TREEFLOW_SCOPE: scopePath },
             timeoutMs: left,
@@ -1366,6 +1372,21 @@ class Runner extends EventEmitter {
           flushDiffs();
           if (res.result && res.result.session_id) sessionId = res.result.session_id;
           ledger.add(totals, res.usage || usageOf(res.result));
+          if (batch && res.ok && !slot.stopped) {
+            const applied = local.apply(batch, replyText(res), scope);
+            if (!applied) {
+              this.log(cardId,'info','局部資料不足，未寫檔，改回原流程');
+              sessionId = null;
+              runs--; stageRuns--; runsDetail.pop();
+              continue;
+            }
+            for (const f of applied.changes) {
+              usedPaths.add(norm(f.file));
+              rec.diff(this.previewRel(f.file),f.text,f.next);
+            }
+            res.result.result = applied.reply;
+            this.log(cardId,'info','局部讀取後套用 ' + applied.changes.length + ' 份修改');
+          }
         }
       } finally {
         const restored = restoreBlocked();
