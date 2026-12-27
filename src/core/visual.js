@@ -173,19 +173,22 @@ async function review({ dir, settings, card, files, recorder, totals, shoot = ca
       '{"結果":"","理由":"一句話","條件":[{"條件":"","結果":"","理由":""}]}\n' +
       JSON.stringify({ 目標: card.goal, 完成條件: card.criteria, 變動: files, 截圖: images, 熱更新成功: hot });
     const anyAi = require('./any-ai');
-    if (anyAi.noClaude()) {
-      const { text, usage } = await anyAi.askGpt({ settings, images, input: input.replace('逐張 Read 畫面', '逐張看附上的畫面'), track: { dir, kind: '截圖驗收', cardId: card.id }, onSpawn });
+    const gpt = anyAi.noClaude();
+    const model = settings.autoModel === false ? (gpt ? settings.codexModel : settings.defaultModel || 'sonnet')
+      : require('./auto').startModel(gpt ? 'GPT' : 'Claude', '中', settings);
+    if (gpt) {
+      const { text, usage } = await anyAi.askGpt({ settings, model, images, input: input.replace('逐張 Read 畫面', '逐張看附上的畫面'), track: { dir, kind: '截圖驗收', cardId: card.id }, onSpawn });
       ledger.add(totals, usage);
       const result = parse(text, card.criteria);
       if (task.hot && hot !== true && result.結果 !== '無法判斷') return { 結果: '不通過', 理由: '熱更新檢查失敗' };
       return result;
     }
     const res = await runClaude({ cmd: settings.claudeCmd, cwd, input, timeoutMs: 180000, onSpawn,
-      track: { dir, kind: '截圖驗收', cardId: card.id, model: settings.defaultModel || 'sonnet' },
+      track: { dir, kind: '截圖驗收', cardId: card.id, model },
       env: { ELECTRON_RUN_AS_NODE: '1', TREEFLOW_SCOPE: scope },
       args: ['-p', '--output-format', 'stream-json', '--verbose', '--tools', 'Read', '--allowedTools', 'Read',
         '--add-dir', path.dirname(images[0]), '--disallowedTools', 'mcp__*', '--strict-mcp-config', '--no-session-persistence', '--permission-prompts', 'none', '--settings', config,
-        '--model', settings.defaultModel || 'sonnet'] });
+        '--model', model] });
     ledger.add(totals, res.usage || usageOf(res.result));
     if (!res.ok) throw Error(res.error);
     const result = parse(res.result.result, card.criteria);

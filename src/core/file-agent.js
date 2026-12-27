@@ -112,11 +112,18 @@ class FileAgent {
     return { settingsFile, scopeFile, rulesFile };
   }
 
-  async runOnce(fileId, abs, rel, prompt) {
+  async runOnce(fileId, abs, rel, prompt, question = '') {
     priv.scan(this.tree);
     const item = priv.privateItem(this.tree.dir, abs);
     if (item) throw Error(priv.denyText(this.tree.dir, abs, item));
     const { settingsFile, scopeFile, rulesFile } = this.prepareFiles(fileId, abs, rel);
+    const anyAi = require('./any-ai');
+    const gpt = anyAi.noClaude();
+    let model = gpt ? this.settings.codexModel : this.settings.fileAgentModel || 'haiku';
+    if (this.settings.autoModel !== false) {
+      const long = question.length > 600 || (fs.existsSync(abs) && require('./preview').toLines(fs.readFileSync(abs, 'utf8')).length > 800);
+      model = require('./auto').startModel(gpt ? 'GPT' : 'Claude', long ? '中' : '小', this.settings);
+    }
     const args = [
       '-p',
       '--output-format',
@@ -136,18 +143,17 @@ class FileAgent {
       '--append-system-prompt-file',
       rulesFile,
       '--model',
-      this.settings.fileAgentModel || 'haiku',
+      model,
     ];
-    const anyAi = require('./any-ai');
-    if (anyAi.noClaude()) // GPT 只收文字，不能自己讀檔
-      return (await anyAi.askGpt({ settings: this.settings, track: { dir: this.tree.dir, kind: '檔案對話' },
+    if (gpt) // GPT 只收文字，不能自己讀檔
+      return (await anyAi.askGpt({ settings: this.settings, model, track: { dir: this.tree.dir, kind: '檔案對話' },
         input: priv.mask(this.tree.dir, maskAnthropic(fs.readFileSync(rulesFile, 'utf8') + '\n你沒有工具，只根據下面的文字回答；需要看檔案內容才能確定的就直說。\n' + prompt)) })).text;
     const res = await runClaude({
       cmd: this.settings.claudeCmd || 'claude',
       args,
       input: priv.mask(this.tree.dir, maskAnthropic(prompt)),
       cwd: this.tree.dir,
-      track: { dir: this.tree.dir, kind: '檔案對話', model: this.settings.fileAgentModel || 'haiku' },
+      track: { dir: this.tree.dir, kind: '檔案對話', model },
       env: { ELECTRON_RUN_AS_NODE: '1', TREEFLOW_SCOPE: scopeFile },
     });
     const r = res && res.result;
@@ -228,7 +234,7 @@ class FileAgent {
     agents.addMessage(this.tree, fileId, { role: 'user', text });
     let reply;
     try {
-      reply = await this.runOnce(fileId, abs, rel, prompt);
+      reply = await this.runOnce(fileId, abs, rel, prompt, text);
     } catch (e) {
       agents.addMessage(this.tree, fileId, {
         role: 'system',

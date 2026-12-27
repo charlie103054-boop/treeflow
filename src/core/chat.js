@@ -1101,6 +1101,12 @@ class Chat extends EventEmitter {
     }
     if (f.checks?.length) f.checksReviewed = false;
     this.checkDoable(f, node);
+    if (this.settings.autoModel !== false) {
+      if (!f.provider && !f.model?.trim()) {
+        f.provider = anyAi.noClaude() ? 'GPT' : '自動';
+        f.model = '';
+      } else if (f.model == null) f.model = '';
+    }
     const card = this.cards.create(f);
     if (card.specWarning) this.add('system', '系統', card.id + ' ' + card.specWarning);
     if ((this.settings.autoDispatch || this.tree.root?.fullAuto === true) && !card.decision) this.dispatch(card.id, failedDispatch);

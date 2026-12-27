@@ -46,11 +46,27 @@ async function askAgy({ dir, settings, input, kind }) {
 }
 
 // ai：Claude、GPT、反重力、自動。沒有 Claude 的電腦自動改用 GPT；反重力看不到圖，有圖時改用 Claude。
-async function ask({ dir, settings = {}, ai = '自動', model, input, images = [], kind = '流程', onSpawn = () => {}, timeoutMs = 5 * 60 * 1000 }) {
+async function ask({ dir, settings = {}, ai = '自動', tier, model, input, images = [], kind = '流程', onSpawn = () => {}, timeoutMs = 5 * 60 * 1000 }) {
   const text = priv.mask(dir, maskAnthropic(input));
   if ((ai === '反重力' || ai === 'Antigravity') && !images.length) return { ...await askAgy({ dir, settings, input: text, kind }), by: ['Antigravity', settings.agyModel || ''] };
+  if (settings.autoModel !== false) {
+    const auto = require('./auto');
+    tier ||= { haiku: '小', sonnet: '中', opus: '大' }[model] || '中';
+    if (ai === '自動') {
+      const data = await auto.snapshot({ dir }, settings, { force: false }).catch(() => ({ quotas: {} }));
+      const quotas = anyAi.noClaude() ? { GPT: data.quotas.GPT } : data.quotas;
+      if (quotas.Claude?.known || quotas.GPT?.known) {
+        const choice = auto.pick({ ...data, quotas, settings, tier });
+        if (choice.wait) throw quota({ error: choice.reason, until: choice.until });
+        ai = choice.provider;
+      }
+    }
+    if (anyAi.noClaude()) ai = 'GPT';
+    model = auto.startModel(ai === 'GPT' ? 'GPT' : 'Claude', tier, settings);
+  }
   if (ai === 'GPT' || anyAi.noClaude()) {
-    try { return { ...await anyAi.askGpt({ settings, input: text, images, track: { dir, kind }, onSpawn, timeoutMs }), by: ['GPT', settings.codexModel || ''] }; }
+    if (settings.autoModel === false) model = settings.codexModel || '';
+    try { return { ...await anyAi.askGpt({ settings, model, input: text, images, track: { dir, kind }, onSpawn, timeoutMs }), by: ['GPT', model ?? settings.codexModel ?? ''] }; }
     catch (e) { throw /保留|額度|usage limit|rate.?limit/i.test(e.message) ? Object.assign(e, { quota: true }) : e; }
   }
   // by：實際用了哪一家和哪個模型，畫面上的圓圈照這個畫

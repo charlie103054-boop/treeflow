@@ -586,15 +586,13 @@
   function escalationFields(s) {
     const auto = h('input', { type: 'checkbox', checked: s.autoEscalate !== false });
     const handoff = h('input', { type: 'checkbox', checked: s.autoHandoff !== false });
-    const model = h('input', { type: 'text', value: s.codexSmallModel || 'gpt-6-luna' });
     return {
       el: h('div', { class: 'wf-box' },
         h('strong', {}, '自動換模型與交接'),
         h('label', { class: 'check' }, auto, '失敗時自動換更高模型'),
         h('span', { class: 'hint' }, '會遵守每日額度與保留線'),
-        h('label', { class: 'check' }, handoff, '額度快用完時自動交接'),
-        h('label', {}, 'GPT 小模型', model)),
-      value: () => ({ autoEscalate: auto.checked, autoHandoff: handoff.checked, codexSmallModel: model.value.trim() || 'gpt-6-luna' }),
+        h('label', { class: 'check' }, handoff, '額度快用完時自動交接')),
+      value: () => ({ autoEscalate: auto.checked, autoHandoff: handoff.checked }),
     };
   }
 

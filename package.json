@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/chat.test.js test/guard.test.js test/cli.test.js test/blender.test.js test/preview.test.js test/roblox.test.js test/manage.test.js test/visual.test.js test/continuity.test.js test/private.test.js test/usage.test.js test/health.test.js test/edit.test.js test/ui.test.js test/reserve.test.js test/library.test.js test/library-search.test.js test/flow.test.js test/flow-ui.test.js",
+    "test": "node --test test/choose.test.js test/core.test.js test/chat.test.js test/guard.test.js test/cli.test.js test/blender.test.js test/preview.test.js test/roblox.test.js test/manage.test.js test/visual.test.js test/continuity.test.js test/private.test.js test/usage.test.js test/health.test.js test/edit.test.js test/ui.test.js test/reserve.test.js test/library.test.js test/library-search.test.js test/flow.test.js test/flow-ui.test.js",
     "build:win": "node scripts/build-win.js"
   },
   "author": "",

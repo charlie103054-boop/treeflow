@@ -147,6 +147,7 @@ const DEFAULT_SETTINGS = {
   codexCmd: 'codex',
   codexModel: '',
   codexSmallModel: 'gpt-6-luna',
+  autoModel: true,
   autoEscalate: true,
   autoHandoff: true,
   modelLadder: null, // 由 auto.ladder 依目前的 GPT 設定建立

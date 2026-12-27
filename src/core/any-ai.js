@@ -23,8 +23,8 @@ const noClaude = () => missing('Claude') && !missing('GPT') && health.get('GPT')
 const standIn = p => p === 'Claude' && noClaude() ? 'GPT' : p;
 
 // 只給文字（可附圖），在空的暫存資料夾、唯讀沙箱裡問一次；思考量用低的，省額度
-async function askGpt({ settings = {}, input, images = [], track, timeoutMs = 3 * 60 * 1000, onSpawn }) {
-  const codex = require('./codex'), model = settings.codexModel || '';
+async function askGpt({ settings = {}, model = settings.codexModel || '', input, images = [], track, timeoutMs = 3 * 60 * 1000, onSpawn }) {
+  const codex = require('./codex');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-ask-'));
   try {
     const res = await codex.runCodex({ cmd: codex.findCodex(settings.codexCmd), cwd, input, timeoutMs, ...(onSpawn ? { onSpawn } : {}), track: { ...track, model },

@@ -82,7 +82,7 @@ const { findCodex, isolationArgs, runCodex, describeCodexEvent, walkDirs, prepar
 const { findAgy, agyArgs } = require('./local-ai');
 const { findGemini, runGemini, describeGeminiEvent } = require('./gemini');
 
-const { partialField, PreviewRecorder } = require('./preview');
+const { partialField, PreviewRecorder, toLines } = require('./preview');
 
 const GUARD = path.join(__dirname, 'guard.js');
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
@@ -647,17 +647,29 @@ class Runner extends EventEmitter {
     this.pump();
   }
 
-  async selectAuto(card, writes) {
-    // 派卡前確認各家登入狀態（太久沒查才會真的查）
-    if (this.health) await this.health.refresh().catch(() => {});
-    const data = await auto.snapshot(this.tree, this.settings);
+  taskInfo(card, writes) {
     const target = this.tree.get(card.target);
     const branch = target.type === 'file' ? this.tree.parentOf(target.id) : target;
     const level = this.tree.childBranches(branch.id).length ? '分支' : '葉';
     const ext = [...new Set(writes.files.map(p => path.extname(p).toLowerCase() || '(無)'))].join(',');
-    // 修正卡一律從供應商的入門模型開始，仍沿用額度及實際重試設定。
+    if (this.settings.autoModel === false) return { level, ext };
+    let lines = 0;
+    for (const file of writes.files) {
+      if (fs.lstatSync(file, { throwIfNoEntry: false })?.isFile())
+        lines = Math.max(lines, toLines(fs.readFileSync(file, 'utf8')).length);
+      if (lines > 800) break;
+    }
+    const size = require('./choose').tier({ lines, goalLength: card.goal.length, uses: card.uses?.length || 0,
+      writes: writes.files.length, integrationFailure: card.integrationFailure });
+    return { level, ext, ...size };
+  }
+
+  async selectAuto(card, writes) {
+    // 派卡前確認各家登入狀態（太久沒查才會真的查）
+    if (this.health) await this.health.refresh().catch(() => {});
+    const data = await auto.snapshot(this.tree, this.settings);
     const settings = card.integrationFailure ? { ...this.settings, autoEscalate: true } : this.settings;
-    return auto.pick({ ...data, card: { level, ext }, settings, health: this.health || null,
+    return auto.pick({ ...data, card: this.taskInfo(card, writes), settings, health: this.health || null,
       experience: require('./model-test').experienceRows(this.tree) });
   }
 
@@ -833,7 +845,7 @@ class Runner extends EventEmitter {
       this.log(cardId, 'info', choice.reason);
       return choice;
     }
-    this.log(cardId, 'info', '自動選擇 ' + choice.provider + ' ' + choice.model + '，' + choice.reason);
+    this.log(cardId, 'info', '自動選擇 ' + choice.provider + ' ' + (choice.model || '預設') + '，' + choice.reason);
     try {
       return await this.execute(cardId, slot, choice);
     } finally {
@@ -928,7 +940,14 @@ class Runner extends EventEmitter {
     scope.locked = locked;
     card = this.cards.update(cardId, { status: '進行中' });
     const original = card;
+    const task = this.settings.autoModel === false ? null : choice?.tier ? choice : this.taskInfo(card, slot.writes);
+    const tier = task?.tier;
     if (choice) card = { ...card, provider: choice.provider, model: choice.model };
+    else if (tier && !card.model && ['Claude', 'GPT'].includes(card.provider)) {
+      const selected = auto.forTask(card.provider, task, require('./model-test').experienceRows(this.tree), this.settings);
+      card = { ...card, model: selected.model };
+      this.log(cardId, 'info', '自動選擇 ' + card.provider + ' ' + (card.model || '預設') + '，' + selected.why);
+    }
     this.emit('changed');
 
     // 先把人類在外面改的東西存起來，之後才分得清誰改的
@@ -1040,7 +1059,7 @@ class Runner extends EventEmitter {
 
     let provider = isIsolated ? card.provider : 'Claude';
     let modelName = provider === 'GPT'
-      ? card.model || this.settings.codexModel || '預設'
+      ? card.model || (tier ? '' : this.settings.codexModel) || '預設'
       : provider === 'Antigravity'
         ? card.model || this.settings.agyModel || '預設'
         : provider === 'Gemini'
@@ -1079,7 +1098,7 @@ class Runner extends EventEmitter {
     const runsDetail = [], stages = [];
     let stageRuns = 0, stageStart = started, baseline = { ...totals }, calls = 0;
     function finishStage(result, escalated = false) {
-      stages.push({ provider, model: modelName, retries: Math.max(0, stageRuns - 1),
+      stages.push({ provider, model: modelName, tier: tier || null, retries: Math.max(0, stageRuns - 1),
         inputTokens: totals.inputTokens - baseline.inputTokens,
         outputTokens: totals.outputTokens - baseline.outputTokens,
         costUsd: totals.costUsd - baseline.costUsd,
@@ -1132,7 +1151,7 @@ class Runner extends EventEmitter {
         data = await auto.snapshot(this.tree, this.settings).catch(() => ({ quotas: {} }));
         if (slot.stopped) break;
         slot.quotaSampleAt = Date.now();
-        const decision = auto.next({ ...data, current: current(), card: original, settings: this.settings, handoff: true, health: this.health || null });
+        const decision = auto.next({ ...data, tier, current: current(), card: original, settings: this.settings, handoff: true, health: this.health || null });
         if (decision.unknown && !unknown.has(provider)) {
           unknown.add(provider);
           this.log(cardId, 'info', provider + ' 無法讀取額度，繼續執行');
@@ -1232,7 +1251,7 @@ class Runner extends EventEmitter {
       let res, resDenied = false;
       try {
         if (provider === 'GPT') {
-          res = await this.runGpt({ sessionId: enabled ? sessionId : null, cardId, card, slot, prompt, scope, usedPaths, left, images: gptImages, viewImages });
+          res = await this.runGpt({ tier, sessionId: enabled ? sessionId : null, cardId, card, slot, prompt, scope, usedPaths, left, images: gptImages, viewImages });
           if (res.threadId) sessionId = res.threadId;
           ledger.add(totals, res.usage);
         } else if (provider === 'Gemini' || provider === 'Antigravity') {
@@ -1439,7 +1458,7 @@ class Runner extends EventEmitter {
           if (canCross && otherOk) {
             this.log(cardId, 'info', what + '，改用 ' + other + ' 繼續。');
             if (authFail && provider === 'Claude') authFallback = true;
-            healthSwitch = { provider: other, model: other === 'GPT' ? this.settings.codexModel || '' : 'haiku', reason: what, health: true };
+            healthSwitch = { provider: other, model: tier ? auto.startModel(other, tier, settings) : other === 'GPT' ? this.settings.codexModel || '' : 'haiku', reason: what, health: true };
             runsDetail.pop();
             stageRuns--;
             runs--;
@@ -1826,7 +1845,7 @@ class Runner extends EventEmitter {
 
   // ---- GPT（Codex CLI）一輪 ----
 
-  async runGpt({ sessionId, cardId, card, slot, prompt, scope, usedPaths, left, images = [], viewImages = 0 }) {
+  async runGpt({ tier, sessionId, cardId, card, slot, prompt, scope, usedPaths, left, images = [], viewImages = 0 }) {
     const { read: readAbs, write: writeAbs, readDirs, writeDirs } = scope;
     const wsDir = path.join(this.tree.dir, '.tree', 'run', cardId, 'ws');
     const { layout, snapshot } = prepareWorkspace(this.tree.dir, wsDir, readAbs, writeAbs, readDirs, writeDirs, [], scope);
@@ -1847,7 +1866,7 @@ class Runner extends EventEmitter {
       ...readDirs.map((a) => `- 可讀資料夾：${rel(a)}`),
       ...writeDirs.map((a) => `- 可寫資料夾：${rel(a)}`),
     ].join('\n');
-    const model = card.model || this.settings.codexModel || '';
+    const model = card.model || (tier ? '' : this.settings.codexModel) || '';
     const args = [
       'exec',
       '--json',
@@ -2126,7 +2145,8 @@ class Runner extends EventEmitter {
     if (!['Claude', 'GPT', 'Gemini', '自動'].includes(provider)) throw Error('不支援的供應商');
     const s = this.settings;
     if (provider === 'Gemini' && s.showGemini !== true) throw Error('現在沒有使用 Gemini，可以到設定打開「顯示 Gemini」');
-    return { provider, model: provider === 'Claude' ? (s.defaultProvider === 'Claude' && s.defaultModel || 'sonnet') : '' };
+    return { provider, model: provider === 'Claude' && s.autoModel === false
+      ? (s.defaultProvider === 'Claude' && s.defaultModel || 'sonnet') : '' };
   }
 
   reassign(cardId, provider) {

@@ -1057,10 +1057,16 @@ function registerIpc() {
   });
 
   // ---- 任務卡 ----
-  const defaultAI = s => s.defaultProvider === 'Gemini' && s.showGemini !== true ? require('./core/any-ai').standIn('Claude') : require('./core/any-ai').standIn(s.defaultProvider);
+  const defaultAI = (s, provider) => {
+    const anyAi = require('./core/any-ai');
+    if (s.autoModel !== false && (!provider || provider === '自動')) return anyAi.noClaude() ? 'GPT' : '自動';
+    if (provider) return provider;
+    return anyAi.standIn(s.defaultProvider === 'Gemini' && s.showGemini !== true ? 'Claude' : s.defaultProvider);
+  };
   handle('card:create', (fields) => {
     const s = registry.settings();
-    const data = { provider: defaultAI(s), model: s.defaultModel, ...fields };
+    const data = { ...fields, provider: defaultAI(s, fields.provider),
+      model: fields.model ?? (s.autoModel === false ? s.defaultModel : '') };
     checkProvider(data.provider);
     need().cards.create(data);
     return need().snapshot();
@@ -1068,8 +1074,9 @@ function registerIpc() {
   handle('card:quick', (branchId, fields = {}) => {
     const p = need();
     if (p.tree.get(branchId).type !== 'branch') throw new Error('只能在分支上叫 agent');
+    const s = registry.settings();
     const { provider, checks } = normalize({
-      provider: fields.provider || defaultAI(registry.settings()),
+      provider: defaultAI(s, fields.provider),
       checks: fields.checks,
     });
     checkProvider(provider);
@@ -1078,7 +1085,7 @@ function registerIpc() {
       goal: (fields.goal || '').trim(),
       // 可讀可寫留空：範圍自動＝這個分支子樹
       provider,
-      model: (fields.model || '').trim() || (provider === 'Claude' ? 'sonnet' : ''),
+      model: (fields.model || '').trim() || (s.autoModel === false && provider === 'Claude' ? 'sonnet' : ''),
       checks,
       humanReview: checks.length === 0,
     });

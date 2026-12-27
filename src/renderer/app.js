@@ -52,9 +52,10 @@ function modelSelect(provider, model) {
   ];
   const gemOn = state.home?.settings?.showGemini === true;
   const sets = groups.filter(g => g.provider !== 'Gemini' || gemOn).map((g) => ({ title: g.provider === 'Antigravity' ? AGY_DISABLED : groupTitle(g),
-    opts: [...(g.provider === 'Claude' ? [] : [{ value: `${g.provider}|`, text: `${g.title} · 設定的模型` }]), ...providerOptions(g)] }));
+    opts: [...(g.provider === 'Claude' ? (state.home?.settings?.autoModel === false ? [] : [{ value: 'Claude|', text: 'Claude · 自動挑模型' }]) : [{ value: `${g.provider}|`, text: `${g.title} · 設定的模型` }]), ...providerOptions(g)] }));
   const cur = provider === '自動' ? '自動|' : ['GPT', 'Gemini', 'Antigravity'].includes(provider)
-    ? `${provider}|${model || ''}` : `Claude|${model || 'sonnet'}`;
+    ? `${provider}|${model || ''}`
+    : `Claude|${state.home?.settings?.autoModel === false ? model || 'sonnet' : model ?? 'sonnet'}`;
   const all = [...fixed, ...sets.flatMap((s) => s.opts)];
   if (!all.some((o) => o.value === cur)) fixed.push({ value: cur, text: cur.replace('|', ' · ') });
   const opt = o => {
@@ -389,6 +390,13 @@ function settingsGroup(title, open, ...kids) {
   return h('details', { class: 'settings-group', open }, h('summary', {}, title), h('div', { class: 'settings-body' }, ...kids));
 }
 
+function modelFields(autoModel, ...fields) {
+  const manual = h('details', { open: !autoModel.checked }, h('summary', {}, '自己指定'), ...fields);
+  autoModel.addEventListener('change', () => { manual.open = !autoModel.checked; });
+  return h('div', {}, h('label', { class: 'check' }, autoModel, '自動挑模型'),
+    h('small', {}, '照工作大小和剩餘額度，先用最省又夠用的，做不出來才換強的'), manual);
+}
+
 async function openSettings(focusKey) {
   if (!MODEL_CATALOG) await loadModels();
   const secret = h('input', { type:'password', autocomplete:'off', placeholder:'貼上金鑰（留空＝不變）' });
@@ -478,6 +486,7 @@ async function openSettings(focusKey) {
     } finally { pending = false; refresh.disabled = false; }
   }
   checkLocal();
+  const autoModel = h('input', { type: 'checkbox', checked: s.autoModel !== false });
   const model = modelSelect(s.defaultProvider, s.defaultModel);
   const dmodel = claudeSelect(s.describeModel, 'haiku');
   const famodel = claudeSelect(s.fileAgentModel, 'haiku');
@@ -553,7 +562,7 @@ async function openSettings(focusKey) {
       h('label', {}, 'Antigravity 指令（反重力）'), acmd,
       h('label', {}, 'Gemini 指令（CLI）', h('span', { class: 'hint' }, '　Windows 會自動找 gemini.cmd')), gcmd,
       h('label', { class: 'check' }, showGem, '顯示 Gemini（主對話、換 AI、任務卡都可以選它）')),
-      settingsGroup('模型', false,
+      settingsGroup('模型', false, modelFields(autoModel,
       h('label', {}, 'GPT 模型'), cmodel,
       h('label', {}, 'Antigravity 模型'), amodel,
       h('label', {}, 'Gemini 模型'), gmodel,
@@ -566,7 +575,7 @@ async function openSettings(focusKey) {
       h('label', {}, '自動升級：先試的 GPT 小模型', h('span', { class: 'hint' }, '　「自動」時最省優先：這個 → 設定的 GPT 模型 → haiku → sonnet → opus；可寫 模型@推理強度')),
       smallModel,
       h('div', { class: 'hint' }, (MODEL_CATALOG?.groups || []).map((g) => g.title + '：' + g.models.length + ' 個（' + g.source + (g.available ? '' : '，目前未登入') + (g.note ? '，' + g.note : '') + '）').join('　')),
-      modelDatalist('GPT', 'dl-gpt-models'), modelDatalist('Gemini', 'dl-gemini-models'), modelDatalist('Antigravity', 'dl-agy-models')),
+      modelDatalist('GPT', 'dl-gpt-models'), modelDatalist('Gemini', 'dl-gemini-models'), modelDatalist('Antigravity', 'dl-agy-models'))),
       settingsGroup('額度', false, quota?.el),
       settingsGroup('對話與交接', false,
       preview,
@@ -645,6 +654,7 @@ async function openSettings(focusKey) {
               claudeCmd: cmd.value.trim() || 'claude',
               codexCmd: ccmd.value.trim() || 'codex',
               codexModel: cmodel.value.trim(),
+              autoModel: autoModel.checked,
               codexSmallModel: smallModel.value.trim(),
               agyCmd: acmd.value.trim() || 'agy',
               agyModel: amodel.value.trim(),
@@ -1352,17 +1362,21 @@ function quickCardForm(branchId) {
   const goal = h('input', { id: 'quick-goal', type: 'text', maxlength: 30, required: true, placeholder: '一句話描述要完成的工作' });
   const goalCount = h('span', { class: 'hint' }, '　0/30');
   goal.addEventListener('input', () => (goalCount.textContent = `　${goal.value.length}/30`));
+  const settings = state.home?.settings;
+  const defaultProvider = settings?.autoModel === false ? settings.defaultProvider : '自動';
   const provider = h('select', { id: 'quick-provider' },
-    h('option', { value: '自動|', selected: state.home?.settings?.defaultProvider === '自動' }, '自動（依額度選最省）'),
-    h('option', { value: 'Claude', selected: !['自動', 'GPT', 'Gemini', 'Antigravity'].includes(state.home?.settings?.defaultProvider) }, 'Claude'),
-    h('option', { value: 'GPT', selected: state.home?.settings?.defaultProvider === 'GPT' }, 'GPT（Codex）'),
+    h('option', { value: '自動|', selected: defaultProvider === '自動' }, '自動（依額度選最省）'),
+    h('option', { value: 'Claude', selected: !['自動', 'GPT', 'Gemini', 'Antigravity'].includes(defaultProvider) }, 'Claude'),
+    h('option', { value: 'GPT', selected: defaultProvider === 'GPT' }, 'GPT（Codex）'),
     h('option', { value: 'Antigravity', disabled: true }, AGY_DISABLED),
-    state.home?.settings?.showGemini === true ? h('option', { value: 'Gemini', selected: state.home?.settings?.defaultProvider === 'Gemini' }, 'Gemini（CLI）') : null
+    state.home?.settings?.showGemini === true ? h('option', { value: 'Gemini', selected: defaultProvider === 'Gemini' }, 'Gemini（CLI）') : null
   );
   const model = h('input', { id: 'quick-model' });
   const modelHint = () => {
     model.disabled = provider.value === '自動|';
     if (model.disabled) return void (model.placeholder = '依額度自動選擇');
+    if (settings?.autoModel !== false && ['Claude', 'GPT'].includes(provider.value))
+      return void (model.placeholder = '留空自動挑模型');
     model.placeholder = provider.value === 'Claude' ? '留空使用 sonnet' : provider.value === 'Antigravity' ? '留空使用設定或 Antigravity 預設模型' : provider.value === 'Gemini' ? '留空使用設定或 Gemini 預設模型' : '留空使用設定或 Codex 預設模型';
   };
   provider.addEventListener('change', modelHint);
@@ -1476,7 +1490,7 @@ function cardForm(base) {
   const defaultProvider = hs.defaultProvider === 'Antigravity' ? '自動' : hs.defaultProvider === 'Gemini' && hs.showGemini !== true ? 'Claude' : hs.defaultProvider;
   const model = base.provider || base.model
     ? modelSelect(base.provider || 'Claude', base.model)
-    : modelSelect(defaultProvider || 'Claude', hs.defaultModel || 'sonnet');
+    : hs.autoModel !== false ? modelSelect('自動', '') : modelSelect(defaultProvider || 'Claude', hs.defaultModel || 'sonnet');
   const retries = h('input', { type: 'number', min: 0, max: 10, value: base.limits ? base.limits.retries : 3 });
   const minutes = h('input', { type: 'number', min: 1, max: 240, value: base.limits ? base.limits.minutes : 30 });
   const err = h('div', { class: 'err' });

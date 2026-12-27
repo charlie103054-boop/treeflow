@@ -38,19 +38,22 @@ async function describeFile(tree, fileId, settings) {
     body,
   ].join('\n');
 
-  if (anyAi.noClaude()) {
-    const { text, usage } = await anyAi.askGpt({ settings, input: priv.mask(tree.dir, input), track: { dir: tree.dir, kind: '檔案說明' } });
+  const gpt = anyAi.noClaude();
+  const model = settings.autoModel === false ? (gpt ? settings.codexModel : settings.describeModel || 'haiku')
+    : require('./auto').startModel(gpt ? 'GPT' : 'Claude', '小', settings);
+  if (gpt) {
+    const { text, usage } = await anyAi.askGpt({ settings, model, input: priv.mask(tree.dir, input), track: { dir: tree.dir, kind: '檔案說明' } });
     const line = text.trim().split('\n')[0].trim();
     if (line) tree.setDescription(fileId, line);
     return { line, usage };
   }
   const res = await runClaude({
     cmd: settings.claudeCmd,
-    args: ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--model', settings.describeModel || 'haiku', '--no-session-persistence'],
+    args: ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--model', model, '--no-session-persistence'],
     input: priv.mask(tree.dir, input),
     cwd: tree.dir,
     timeoutMs: 3 * 60 * 1000,
-    track: { dir: tree.dir, kind: '檔案說明', model: settings.describeModel || 'haiku' },
+    track: { dir: tree.dir, kind: '檔案說明', model },
   });
   if (!res.ok) throw new Error(res.error);
   const line = String(res.result.result || '').trim().split('\n')[0].trim();

@@ -155,4 +155,4 @@ class PreviewRecorder {
   }
 }
 
-module.exports = { partialField, lineDiff, PreviewRecorder };
+module.exports = { partialField, lineDiff, PreviewRecorder, toLines };
