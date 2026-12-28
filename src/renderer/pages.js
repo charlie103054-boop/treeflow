@@ -118,10 +118,13 @@ window.TFPages = (() => {
   // ---------- 品味測試：直接看成品、聽聲音 ----------
   const shown = () => data.flatMap(f => (f.job?.media || []).map(m => ({ ...m, f })));
   function taste() {
+    const manual=(io.project().flow?.jobs||[]).filter(j=>j.unseen||j.taste?.result==='無法判斷').map(j=>
+      '<div class="n-card"><h3>'+esc(j.name)+'</h3><p>'+esc(j.taste?.reason||'沒有可供 AI 檢查的畫面')+' · '+esc(j.status==='完成'?'已結案，沒有 AI 通過紀錄':j.status==='等你打勾'?'待人工驗收':j.status)+'</p>'+window.TFIndex.actions(j,io.project())+'</div>').join('');
     const all = shown(), have = KINDS.filter(k => all.some(m => m.kind === k));
     if (!have.includes(see)) see = have[0] || KINDS[0];
     const jobs = [...new Set(all.filter(m => m.kind === see).map(m => m.f))];
-    return `<div class="n-chips">${KINDS.map(k => `<button type="button" data-a="see" data-v="${k}" aria-pressed="${see === k}" ${have.includes(k) ? '' : 'class="no"'}>${k}</button>`).join('')}</div>` +
+    if(manual&&!all.length)return manual;
+    return manual+`<div class="n-chips">${KINDS.map(k => `<button type="button" data-a="see" data-v="${k}" aria-pressed="${see === k}" ${have.includes(k) ? '' : 'class="no"'}>${k}</button>`).join('')}</div>` +
       (jobs.map(f => { const t = f.job.taste, tone = { 通過: 'g', 不通過: 'b', 無法判斷: 'o' }[t?.result]; return `<div class="n-card" data-k="${esc(f.id)}"><div class="n-row"><h3>${esc(f.name)}</h3><span class="n-tag ${tone || ''}">${t ? { 通過: '過了', 不通過: '沒過，退回去改', 無法判斷: 'AI 看不出來，要你看' }[t.result] : f.node === 'taste' ? 'AI 正在看' : ''}</span></div>
         <div class="n-pics">${all.filter(m => m.f === f && m.kind === see).map(m => m.kind === '音效' ? `<div class="n-snd" data-rel="${esc(m.rel)}"><button type="button" class="sea-btn pri" data-a="snd">播放</button><canvas width="600" height="70" aria-hidden="true"></canvas><span class="soft">${esc(m.label)}</span></div>` : `<button type="button" class="n-pic" data-a="shot" data-v="${esc(m.rel)}" aria-label="放大 ${esc(m.label)}"><img alt="${esc(m.label)}" data-rel="${esc(m.rel)}"></button>`).join('')}</div>${t?.reason ? `<p>${esc(t.reason)}</p>` : ''}</div>`; }).join('') ||
         none('還沒有' + see + '可以看。做出來就會自動出現在這裡。'));
@@ -287,6 +290,27 @@ window.TFPages = (() => {
     if (!b || !root.contains(b)) return;
     const a = b.dataset.a, v = b.dataset.v;
     if (a === 'back') return back();
+    if(['ixTick','ixAgain','ixBack','ixRun'].includes(a)){
+      const panel=b.closest('.ix-actions'),out=panel.querySelector('output'),input=panel.querySelector('textarea');
+      if(a==='ixBack' && input.hidden){input.hidden=false;input.focus();b.textContent='送出退回';return}
+      if(a==='ixBack' && !input.value.trim()){out.textContent='請寫下要改的地方';input.focus();return}
+      const buttons=panel.querySelectorAll('button');
+      buttons.forEach(x=>x.disabled=true);
+      try{
+        if(a==='ixRun'){
+          out.textContent='測試中，結果會顯示在這裡…';
+          const target=JSON.parse(v);
+          const r=await io.call('studio:playtest',target);
+          window.TFIndex.report(v,r.summary);
+          out.textContent=r.summary;
+        }else{
+          await io.call({ixTick:'flow:tick',ixAgain:'flow:reopen',ixBack:'flow:back'}[a],v,input?.value?.trim());
+          io.toast({ixTick:'已驗收並結案，紀錄保留在驗收中心',ixAgain:'已重新開啟驗收',ixBack:'已退回功能 AI'}[a]);
+        }
+      }catch(err){out.textContent=err.message||'無法執行，請稍後再試'}
+      finally{buttons.forEach(x=>x.disabled=false)}
+      return;
+    }
     if (a === 'ixFile') return io.openNode(v);
     if (a === 'ixMark') {
       const [i,value]=v.split('|');

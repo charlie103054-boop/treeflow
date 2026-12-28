@@ -6,6 +6,7 @@ module.exports = function register({ handle, need,  }) {
   handle('flow:reset', flowCall(f => f.reset()));
   handle('flow:enable', flowCall((f, on) => f.enable(on === true)));
   handle('flow:confirm', flowCall((f, id) => { f.confirm(id); }));
+  handle('flow:reopen', flowCall((f,id)=>{ f.reopen(id); }));
   handle('flow:tick', flowCall((f, id) => { f.tick(id); }));
   handle('flow:back', flowCall((f, id, note) => { f.back(id, note); }));
   handle('flow:cancel', async id => {

@@ -6,16 +6,6 @@
 .tf-stations svg{width:26px;height:26px;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:1.75;flex:none}
 .tf-stations span{min-width:0}.tf-stations b,.tf-stations small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tf-stations b{font-size:16px;color:var(--ink)}.tf-stations small{font-size:13px;color:#c0d2ed;margin-top:5px}
-.tf-branches{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;position:relative;padding-top:18px}
-.tf-branches:before{content:'';position:absolute;top:0;left:10%;right:10%;border-top:1px solid #345173}
-.tf-column{min-width:0}.tf-column button{width:100%}
-.tf-column>div{margin:0 0 0 14px;padding:2px 0 2px 13px;border-left:1px solid #4e799f}
-#F .tf-column>div button{min-height:36px;margin-top:9px;border-radius:8px;padding:5px 10px;background:#122e4b}
-#F .tf-column>div button:before{content:'';position:absolute;right:100%;width:14px;border-top:1px solid #4e799f}
-#F .tf-column>div b{font-size:13px;font-weight:500}
-#F .tf-column button[aria-expanded=true]{border-color:#75cef8}
-#F .tf-branches button{min-height:48px;padding:9px 15px;justify-content:space-between;position:relative;border-radius:13px;background:#0d2341}
-#F .tf-branches b{font-size:14px;color:#d6e4fc}.tf-branches small{margin:0;flex:none}
 #F .tf-model{max-width:100%;font-size:12px;color:#8ff0dc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #F .m-nd.act,#F .tf-stations .pulse{border-color:#4ef4ce;--ink:#4ef4ce;box-shadow:0 0 28px #24d5c844}
 #F .m-nd.act:after{content:'AI 執行中';position:absolute;top:-28px;background:#50ebc9;color:#06233a;font-size:12px;font-weight:700;padding:3px 12px;border-radius:12px;white-space:nowrap}

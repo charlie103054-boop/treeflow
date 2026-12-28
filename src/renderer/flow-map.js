@@ -74,7 +74,7 @@ window.TFFlowMap = (() => {
       const list = io.rows(n) || rows(n), jobs = here(n.id);
       const extra = Math.max(0, list.length - 3), wait = jobs.filter(waits).length + io.todo(n);
       return `<div class="m-nd ${HUMAN.includes(n.t) ? 'hu ' : ''}${list.length ? 'gp ' : ''}${sel === n.id ? 'sel ' : ''}${mood(n.id) || (io.todo(n) ? 'ask' : io.working(n) ? 'act' : '')}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.n)}${wait ? '，有 ' + wait + ' 件等你' : ''}">${ic(n.t)}<b>${esc(n.n)}</b>` +
-        (n.t === 'lib' ? `<small>${flow?.library ?? 0} 個函式</small>` : '') +
+        (n.t === 'lib' ? `<small>${flow?.library==null?'點開載入':flow.library+' 個函式'}</small>` : '') +
         (list.length ? `<div class="m-ms">${list.slice(0, 3).map(([t, i]) => `<div><span>${esc(t)}</span>${i}</div>`).join('')}${extra ? `<div class="more">還有 ${extra} 個</div>` : ''}</div>` : '') +
         (desk?.models[n.t] ? '<small class="tf-model" title="'+esc(desk.models[n.t])+'">'+esc(desk.models[n.t])+'</small>' : '') +
         (wait ? `<i class="m-dot">${wait}</i>` : '') +
@@ -296,17 +296,6 @@ window.TFFlowMap = (() => {
     const g = q('.m-g');
     q('.tf-stations').onclick=e=>{
       const b=e.target.closest('[data-station]');
-      if(b?.dataset.station==='expand'){
-        const items=b.nextElementSibling;
-        items.hidden=!items.hidden;
-        b.setAttribute('aria-expanded',String(!items.hidden));
-        if(!items.hidden){
-          const bottom=items.getBoundingClientRect().bottom-g.getBoundingClientRect().bottom+78;
-          V.y-=Math.max(0,Math.min(bottom,b.getBoundingClientRect().top-105));
-          view(true);
-        }
-        return;
-      }
       if(b)io.station(b.dataset.station,b);
     };
     // 瀏覽器自己的拖曳會打斷連線和移動
@@ -422,7 +411,7 @@ window.TFFlowMap = (() => {
     update(next) {
       if (!root || !next) return;
       const before = JSON.stringify([flow?.jobs, flow?.features, flow?.on, flow?.problems]), had = flow?.library;
-      flow = { ...next, library: next.library ?? had ?? 0 };
+      flow = { ...next, library: next.library ?? had };
       // 自己正在改的時候不被舊資料蓋掉
       if (!S || !saveTimer && !saving && !act && JSON.stringify(S) !== JSON.stringify(next.graph)) S = JSON.parse(JSON.stringify(next.graph));
       else if (before === JSON.stringify([next.jobs, next.features, next.on, next.problems]) && open) return;
@@ -437,7 +426,6 @@ window.TFFlowMap = (() => {
       if (!on) { shut(); sel = null; return; }
       draw(); panel(); pop();
       if (!fitted) { fitted = true; fit(); }
-      search();
     },
     // 對話裡點「看流程」直接打開那個功能所在的分頁
     focus(jobId) { const j = live().find(x => x.id === jobId), n = j && by[at(j)]; if (n && !['talk', 'boss'].includes(n.t)) io.page(n, nodeEl(n.id)); },

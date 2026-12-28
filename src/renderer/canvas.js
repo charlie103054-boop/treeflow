@@ -34,9 +34,7 @@ window.TFCanvas = (() => {
       button('review','驗收中心',reviews.length+' 個功能待確認')+
       button('learn','經驗庫',(p.lessons||[]).length+' 組經驗')+
       button('live',issue?'待處理 · '+issue:active?'AI 執行中':'工作進度',blocked[0]?.id|| (quota.length?'等額度 '+quota.length+' 張':busy[0]?.goal||'查看分工與狀態'),issue?'danger':active?'pulse':'')+
-      button('feat','功能全圖',[...groups.values()].flat().length+' 項 · '+groups.size+' 組')+
-      '<div class="tf-branches">'+[...groups].map(([g,list])=>'<div class="tf-column"><button type="button" data-station="expand" aria-expanded="false"><b>'+esc(g)+'</b><small>'+list.length+' 項 ﹀</small></button><div hidden>'+
-        list.map(r=>'<button type="button" data-station="group" data-group="'+esc(r.name)+'"><b>'+esc(r.name)+'</b></button>').join('')+'</div></div>').join('')+'</div>';
+      button('feat','功能全圖',[...groups.values()].flat().length+' 項');
     if(el.rendered!==html){el.innerHTML=html;el.rendered=html;}
     Object.assign(el.style,{left:left+'px',top:top+'px',width:width+'px'});
   }

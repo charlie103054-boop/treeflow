@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 const call = (name) => (...args) => ipcRenderer.invoke(name, ...args);
 
 const names = [
-  'private:set', 'plan:setStages', 'plan:setLock', 'plan:resolve', 'plan:setFullAuto', 'studio:sync', 'studio:playtest', 'studio:playtests', 'work:confirm', 'flow:save', 'flow:reset', 'flow:enable', 'flow:confirm', 'flow:tick', 'flow:back', 'flow:cancel', 'flow:library', 'flow:libraryAll', 'flow:organize', 'ideas:add', 'ideas:remove', 'ideas:move', 'file:read', 'tree:refs', 'models:list', 'roblox:importModel', 'roblox:pickModels', 'ideas:answer', 'ideas:run',
+  'private:set', 'plan:setStages', 'plan:setLock', 'plan:resolve', 'plan:setFullAuto', 'studio:sync', 'studio:playtest', 'studio:playtests', 'work:confirm', 'flow:save', 'flow:reset', 'flow:enable', 'flow:confirm', 'flow:tick', 'flow:reopen', 'flow:back', 'flow:cancel', 'flow:library', 'flow:libraryAll', 'flow:organize', 'ideas:add', 'ideas:remove', 'ideas:move', 'file:read', 'tree:refs', 'models:list', 'roblox:importModel', 'roblox:pickModels', 'ideas:answer', 'ideas:run',
   'tree:setIntegration', 'integration:run',
   'tree:setTools', 'secret:set', 'secret:clear', 'secret:status',
   'claudeToken:set', 'claudeToken:clear', 'claudeToken:status',

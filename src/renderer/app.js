@@ -1696,7 +1696,7 @@ async function boot() {
       return null;
     }
   })();
-  window.TFSea.mount();
+
   window.TFQuota?.init(uiCtx());
   loadModels();
   window.TFStatus?.init(uiCtx());
@@ -1709,7 +1709,9 @@ async function boot() {
   if (info.notice) toast(info.notice, true);
   if (info.justUpdated) toast('已更新到新版本');
   // 回到上次開著的方案；剛更新完還會接回打開的任務卡
-  const opened = await openFirst(saved?.dir, info.resumeDir);
+  let opened;
+  try { opened = await openFirst(saved?.dir, info.resumeDir); }
+  finally { window.TFSea.mount(); }
   if (opened && info.justUpdated && saved?.selected?.kind === 'card' && state.project.dir === saved.dir) await select('card', saved.selected.id).catch(() => {});
   if (!healthAsked) checkAI();
 }

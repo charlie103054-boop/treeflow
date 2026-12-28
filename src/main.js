@@ -711,7 +711,25 @@ function registerIpc() {
     })();
     return playing;
   }
-  handle('studio:playtest', () => aiPlaytest(need(), true));
+  handle('studio:playtest', async target => {
+    const p=need();
+    if(!target)return aiPlaytest(p,true);
+    if(p.tree.dir!==target.dir)throw Error('方案已切換');
+    if(playing)throw Error('已有測試在執行，請稍後再試');
+    const j=target.job && p.flow.data.jobs.find(j=>j.id===target.job);
+    const row=p.featureIndex.find(r=>r.name===target.name && r.group===target.group);
+    const steps=j ? (j.criteria?.length?j.criteria:[j.goal]) : row?.check?[row.check]:[];
+    if(!steps.length)throw Error('找不到驗收項目');
+    const key=j?j.id:[row.group,row.name,row.check].join('|');
+    playing=Promise.resolve().then(()=>playtest.run(p,{settings:registry.settings(),force:true,steps}));
+    try {
+      const r=await playing;
+      const enough=r.ai?.steps?.length>=steps.length && r.ai.ok===true;
+      const result={...r,target:key,ok:r.ok===true && enough && !r.skipped};
+      playtest.record(p,result);
+      return {summary:r.skipped || [result.ok?'測試通過，待你驗收':'待人工確認',r.ai?.summary,...(r.problems||[])].filter(Boolean).join(' · ').slice(0,500)};
+    } finally { playing=null; }
+  });
   handle('studio:playtests', () => { try { return JSON.parse(fs.readFileSync(path.join(need().tree.dir, '.tree', 'playtest.json'), 'utf8')); } catch { return []; } });
   // 全自動開發：整合驗收通過後自動上傳測試版（只存版本、不發布）。有衝突或失敗就停下，在對話裡說明。
   autoUploadTest = async p => {
