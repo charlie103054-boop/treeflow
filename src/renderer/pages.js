@@ -118,8 +118,8 @@ window.TFPages = (() => {
   // ---------- 品味測試：直接看成品、聽聲音 ----------
   const shown = () => data.flatMap(f => (f.job?.media || []).map(m => ({ ...m, f })));
   function taste() {
-    const manual=(io.project().flow?.jobs||[]).filter(j=>j.unseen||j.taste?.result==='無法判斷').map(j=>
-      '<div class="n-card"><h3>'+esc(j.name)+'</h3><p>'+esc(j.taste?.reason||'沒有可供 AI 檢查的畫面')+' · '+esc(j.status==='完成'?'已結案，沒有 AI 通過紀錄':j.status==='等你打勾'?'待人工驗收':j.status)+'</p>'+window.TFIndex.actions(j,io.project())+'</div>').join('');
+    const manual=(io.project().flow?.jobs||[]).filter(j=>(j.unseen||j.taste?.result==='無法判斷')&&!j.media?.length).map(j=>
+      '<div class="n-card"><h3>'+esc(j.name)+'</h3><p>'+esc(j.taste?.reason||'沒有可供 AI 檢查的畫面')+' · '+esc(j.status==='完成'?'已結案，畫面未經 AI 檢查':j.status==='等你打勾'?'待人工驗收':j.status)+'</p>'+window.TFIndex.actions(j,io.project())+'</div>').join('');
     const all = shown(), have = KINDS.filter(k => all.some(m => m.kind === k));
     if (!have.includes(see)) see = have[0] || KINDS[0];
     const jobs = [...new Set(all.filter(m => m.kind === see).map(m => m.f))];

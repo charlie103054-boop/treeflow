@@ -40,3 +40,7 @@ body.tf-switching:after{position:fixed;top:0;left:0;height:3px;width:100%;backgr
 #N .ix-actions textarea{background:#081b36;padding:10px;border-radius:9px}
 #N .ix-actions output:empty{display:none}
 #N .ix-tile .ix-proof>div{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));font-size:14px}
+#N .ix-tile .n-chips button[data-v$="|待測"][aria-pressed=true]{background:#314a6c;color:#ecf3ff}
+#N .ix-tile .n-chips button[data-v$="|需修正"][aria-pressed=true]{background:#ffc693;color:#44230f}
+#N .ix-tile .n-chips button[data-v$="|通過"][aria-pressed=true]::before{content:"✓ "}
+#N .ix-actions button:hover,#N .ix-tile .n-chips button:hover{outline:1px solid #96d8ff}
