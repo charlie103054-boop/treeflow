@@ -142,7 +142,7 @@ const DEFAULT_SETTINGS = {
   renderLimit: 12,
   renderRes: 512,
   renderMaxRes: 1536,
-  keepPackages: 0,
+  keepPackages: 3,
   claudeCmd: 'claude',
   codexCmd: 'codex',
   codexModel: '',
@@ -201,12 +201,12 @@ class Registry {
     return s;
   }
 
-  list() {
+  list(light=false) {
     return this.read(this.file, []).map((p) => {
       const exists = fs.existsSync(path.join(p.dir, TREE_FILE));
       let name = p.name;
       let cards = null;
-      if (exists) {
+      if (exists && !light) {
         try {
           name = Tree.load(p.dir).root.name;
           const all = new CardStore(p.dir).all();

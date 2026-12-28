@@ -1136,7 +1136,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
         const nodes=project().flow.graph.nodes, inbox=mode==='mail';
         const anchor=nodes.find(n=>n.t===(inbox?'ok':'feat'));
         openPage({...anchor,id:anchor?.id||'desk',t:inbox?'ok':'feat',inbox,
-          n:el.querySelector('b').textContent,ixStart:mode==='group'?'feat':mode,ixQuery:el.dataset.group},el);
+          n:el.querySelector('b').textContent,ixStart:mode},el);
       },
       // 流程自己的工作已經算在圖示上，這裡只補其他要你處理的事
       todo: n => waiting().filter(a => !a.key.startsWith('job-') && askNode(a) === n.id).length,

@@ -1,6 +1,6 @@
 /* 流程圖示的分頁，全部只作用在 #N 裡；圓圈也用在流程圖上 */
 #N{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;background:radial-gradient(75% 60% at 50% 112%,rgba(44,104,184,.45),transparent 78%),linear-gradient(#050d1e,#0a1e40);clip-path:circle(0 at var(--x,50%) var(--y,50%));visibility:hidden;transition:clip-path .38s cubic-bezier(.5,0,.2,1),visibility 0s .38s}
-#N.on{clip-path:circle(150% at var(--x,50%) var(--y,50%));visibility:visible;transition:clip-path .55s cubic-bezier(.4,0,.1,1)}
+#N.on{clip-path:circle(150% at clamp(0px,var(--x,50%),100%) clamp(0px,var(--y,50%),100%));visibility:visible;transition:clip-path .55s cubic-bezier(.4,0,.1,1)}
 #N button:where(:not(.n-asks *)){border:0;background:none;padding:0;color:inherit;font:inherit;text-align:inherit;cursor:pointer}
 #N p:where(:not(.n-asks *)),#N h2,#N h3{margin:0}
 #N>header{display:flex;align-items:center;gap:12px;padding:14px 20px}

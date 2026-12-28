@@ -181,7 +181,7 @@ function confirmBox(title, text) {
 // ---------- 首頁 ----------
 // 打開就進流程圖：先看指定的方案，再看列表第一個；一個都打不開才停在新增方案那頁
 async function openFirst(...dirs) {
-  state.home = await api('home');
+  state.home = await api('home', true);
   const rows = state.home.projects.filter(p => p.exists);
   const order = [...dirs.map(d => rows.find(p => p.dir === d)), ...rows].filter(Boolean);
   for (const p of new Set(order)) {

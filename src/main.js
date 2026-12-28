@@ -814,7 +814,7 @@ function registerIpc() {
   handle('aiHealth:get', () => aiHealth.summary());
   handle('refs:regenerate', id => { checkId(id, /^T-\d+$/); return need().runner.regenerateRefs(id); });
   handle('aiHealth:refresh', () => process.env.TREEFLOW_SMOKE ? aiHealth.summary() : aiHealth.refresh({ force: true }));
-  handle('home', () => ({ projects: registry.list(), settings: registry.settings(), packaged: app.isPackaged }));
+  handle('home', (light) => ({ projects: registry.list(light===true), settings: registry.settings(), packaged: app.isPackaged }));
   handle('project:create', async (name) => {
     if (!name || !name.trim()) throw new Error('請輸入方案名稱');
     const r = await dialog.showOpenDialog(win, {

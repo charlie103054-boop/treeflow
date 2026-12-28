@@ -33,7 +33,7 @@ window.TFCanvas = (() => {
     const html=button('mail','驗收信箱 · '+asks.length,asks[0]?.title||'目前沒有待辦',asks.length?'gold':'')+
       button('review','驗收中心',reviews.length+' 個功能待確認')+
       button('learn','經驗庫',(p.lessons||[]).length+' 組經驗')+
-      button('live',issue?'待處理 · '+issue:active?'AI 執行中':'工作進度',blocked[0]?.id|| (quota.length?'等額度 '+quota.length+' 張':busy[0]?.goal||'查看分工與狀態'),issue?'danger':active?'pulse':'')+
+      button('live',issue?'待處理 · '+issue:active?'AI 執行中':'工作進度',blocked[0]?.goal|| (quota.length?'等額度 '+quota.length+' 張':busy[0]?.goal||'查看分工與狀態'),issue?'danger':active?'pulse':'')+
       button('feat','功能全圖',[...groups.values()].flat().length+' 項');
     if(el.rendered!==html){el.innerHTML=html;el.rendered=html;}
     Object.assign(el.style,{left:left+'px',top:top+'px',width:width+'px'});

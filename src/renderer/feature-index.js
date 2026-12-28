@@ -40,7 +40,7 @@ window.TFIndex = (() => {
   let last;
   function render(p, mode, query, page=0, filter='全部') {
     if(last && last.p===p && last.mode===mode && last.query===query && last.page===page && last.filter===filter && mode!=='play') return last.html;
-    const html = draw(p,mode,query,page,filter);
+    const html = draw(p,mode,query,page,filter); 
     last={p,mode,query,page,filter,html};
     return html;
   }
