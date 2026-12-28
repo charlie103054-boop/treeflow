@@ -250,7 +250,7 @@ class Flow extends EventEmitter {
   }
   boss() { return this.graph().nodes.find(n => n.t === 'boss').id; }
 
-  reopen(id) {
+  reopenReview(id) {
     const j=this.job(id);
     if(j.status!=='完成')throw Error('只有已結案的功能可以重新驗收');
     Object.assign(j,{status:'等你打勾',endedAt:undefined,ask:'請確認功能符合需求，或寫下要修改的地方。'});
