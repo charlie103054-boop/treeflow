@@ -731,7 +731,7 @@ function registerIpc() {
     const next=hash(data);
     for(const entry of [file,stamp]){
       const stat=fs.lstatSync(entry,{throwIfNoEntry:false});
-      if(stat&&!stat.isFile())throw Error('試玩檔案不能是連結或目錄');
+      if(stat&&(!stat.isFile()||stat.nlink!==1))throw Error('試玩檔案不能是連結或目錄');
     }
     const previous=fs.existsSync(file)?hash(fs.readFileSync(file)):null;
     const preserve=previous && previous!==next && (!fs.existsSync(stamp)||fs.readFileSync(stamp,'utf8')!==previous);
@@ -745,11 +745,19 @@ function registerIpc() {
       if(existing && (previous!==next||!manualCopy||existing.id!==manualCopy.id||file!==manualCopy.file))throw Error('請關閉上一份試玩副本，避免用錯版本。');
       if(existing?.mode==='Play')return {summary:'試玩已開啟，可直接操作。'};
       if(!existing && next!==previous){
-        if(preserve)fs.copyFileSync(file,path.join(folder,'保留手動修改-'+previous.slice(0,12)+'.rbxl'),fs.constants.COPYFILE_EXCL);
+        if(preserve){
+          const backup=path.join(folder,'保留手動修改-'+previous.slice(0,12)+'.rbxl');
+          if(!fs.existsSync(backup))fs.copyFileSync(file,backup,fs.constants.COPYFILE_EXCL);
+          if(hash(fs.readFileSync(backup))!==previous)throw Error('無法保留修改，未覆蓋試玩副本');
+        }
         for(const dest of [file,stamp]){
           const tmp=dest+'.'+require('crypto').randomUUID();
           fs.writeFileSync(tmp,dest===file?data:next,{flag:'wx'});
-          fs.renameSync(tmp,dest);
+          try{fs.renameSync(tmp,dest)}
+          catch(error){
+            fs.unlinkSync(tmp);
+            throw Error('試玩副本無法更新，請確認檔案可寫且未被占用。');
+          }
         }
       }
       const idle=available.find(s=>s.mode==='Unavailable'&&s.state==='Place is not open');
