@@ -1069,7 +1069,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     $('main').inert = on;
     window.TFFlowMap.show(on);
     if (on) { filter = null; if (jobId) window.TFFlowMap.focus(jobId); }
-    else { refreshTimeline(); $('log').scrollTop = $('log').scrollHeight; focusInput(); }
+    else { if(!history.size)pastLogs(page); refreshTimeline(); $('log').scrollTop = $('log').scrollHeight; focusInput(); }
   }
   const talkNode = id => ['talk', 'boss'].includes(project().flow?.graph.nodes.find(n => n.id === id)?.t);
   function openPage(n, el) {
@@ -1777,7 +1777,7 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
     shown.clear();
     history.clear();
     imgCache.clear();
-    refMap = {};
+    refMap = {}; refsAt = 0;
     release = chatModel = usage = null;
     window.TFSea.pause('plan', false); // 首頁才有鯨魚
   }
@@ -1863,10 +1863,9 @@ const PEN='<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z
       page.classList.add('pnow'); // 點進方案先看到流程圖，不先閃一下對話
       openFlow(true);
       setTimeout(() => { if (owner === page) page.classList.remove('pnow'); }, 60);
-      loadRefs();
       loadRelease();
       loadModel();
-      pastLogs(owner);
+      if (!flowOpen) pastLogs(owner);
       health();
       lastQuota();
       drawQuota();

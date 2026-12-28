@@ -18,3 +18,25 @@
 @media(prefers-reduced-motion:reduce){body.tf-switching:after{animation:none!important}}
 body.tf-switching:after{position:fixed;top:0;left:0;height:3px;width:100%;background:linear-gradient(90deg,transparent,#50ebc9,transparent);content:'';z-index:99999;animation:tfSwitch .9s infinite linear;pointer-events:none}
 @keyframes tfSwitch{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+#N .n-in.wide:has(.tf-ix){max-width:none;width:96%;grid-template-columns:minmax(0,1fr)}
+#N .n-in:has(.tf-ix) .n-find{width:min(100%,720px)}
+#N .ix-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:16px;align-items:start}
+#N .ix-grid:is(.ix-review,.ix-learn){grid-template-columns:repeat(auto-fill,minmax(min(100%,510px),1fr))}
+#N .ix-tile{min-width:0;border:1px solid #294b75;background:linear-gradient(135deg,#122d50,#0b203c);padding:16px;border-radius:16px;overflow-wrap:anywhere}
+#N .ix-tile:focus-within,#N .ix-tile:hover{border-color:#6dbaf3}
+#N .ix-tile>header{display:flex;align-items:center;gap:12px;line-height:1.4;margin-bottom:8px}
+#N .ix-tile>header span{background:#08193299;border-radius:12px;padding:8px;font-size:24px}
+#N .ix-tile>header small{font-size:14px}
+#N .tf-ix .ix-tile>details,#N .tf-ix .ix-tile>.ix-case{padding:0;border:none;background:none}
+#N .tf-ix .ix-tile summary{font-size:17px;line-height:1.5}
+#N .tf-ix .ix-tile summary small{display:block;margin:4px 0 0;font-size:13px}
+#N .tf-ix .ix-tile p{font-size:15px;line-height:1.6}
+#N .ix-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+#N .ix-actions button,#N .ix-tile .n-chips button{font-size:14px;background:#142e51;border:1px solid #40658c;padding:8px 12px;border-radius:10px;color:#dcecff;cursor:pointer}
+#N .ix-actions [data-a=ixManual]{background:#b5d7ff;color:#0c2749}
+#N .ix-actions [data-a=ixTick],#N .ix-tile .n-chips button[aria-pressed=true]{background:#83ebcf;color:#082945}
+#N .ix-actions button:disabled{opacity:.5}
+#N .ix-actions textarea,#N .ix-actions output{width:100%;font-size:15px;color:#a6e2ff}
+#N .ix-actions textarea{background:#081b36;padding:10px;border-radius:9px}
+#N .ix-actions output:empty{display:none}
+#N .ix-tile .ix-proof>div{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));font-size:14px}

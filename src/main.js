@@ -489,6 +489,10 @@ function handle(name, fn) {
       if (!['secret:set', 'claudeToken:set', 'github:connect'].includes(name)) require('./core/secrets').rejectKeys(args);
       if (rb.busy() && /^project:(open|create|import|rescan|close)$/.test(name)) throw Error('請等發版結束');
       if (current?.runner.integration?.idle && /^roblox:(?!status)/.test(name)) throw Error('請等整合驗收結束');
+      if(current?.pendingScan && /^(chat:(send|edit)|agent:send|card:(run|recheck|reassign)|flow:(confirm|back|library|libraryAll|organize)|tree:(refs|describe)|studio:|roblox:(?!status)|github:(?!status))/.test(name)){
+        require('./core/private').scan(current.tree);
+        current.pendingScan=false;
+      }
       return { ok: true, data: await fn(...args) };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -711,6 +715,32 @@ function registerIpc() {
     })();
     return playing;
   }
+  handle('studio:manual', dir=>rb.exclusive(async()=>{
+    const p=need();
+    if(p.tree.dir!==dir||playing)throw Error('方案已切換或正在測試');
+    if(p.runner.running.size)throw Error('請等寫入中的任務完成');
+    const data=await rb.previewBytes(p);
+    if(current!==p)throw Error('方案已切換');
+    const name='TreeFlow-'+require('crypto').randomUUID();
+    const file=path.join(require('os').tmpdir(),name+'.rbxl');
+    fs.writeFileSync(file,data,{flag:'wx'});
+    const error=await require('electron').shell.openPath(file);
+    if(error)throw Error(error);
+    const mcp=new studioSync.StudioMcp();
+    try{
+      await mcp.start();
+      for(let n=0;n<45 && current===p;n++){
+        const {studios=[]}=JSON.parse(await mcp.call('list_roblox_studios',{}));
+        const s=studios.find(x=>[name,name+'.rbxl'].includes(x.name)&&x.mode==='Edit');
+        if(s && current===p){
+          await mcp.call('start_stop_play',{is_start:true,studio_id:s.id});
+          return {summary:'已開始試玩，玩完可直接在卡上驗收。'};
+        }
+        await new Promise(r=>setTimeout(r,1000));
+      }
+      throw Error('未能連上試玩副本，沒有啟動其他場景。');
+    }finally{mcp.close()}
+  }));
   handle('studio:playtest', async target => {
     const p=need();
     if(!target)return aiPlaytest(p,true);
@@ -830,12 +860,9 @@ function registerIpc() {
   handle('project:open', async (dir) => {
     const active = busyProject(dir);
     if (active && active === current) return active.snapshot();
-    const p = active || Project.open(dir, registry.settings());
+    const p = active || Project.open(dir, registry.settings(),true);
     registry.add(p.tree.dir, p.tree.root.name);
     attach(p, !active);
-    setTimeout(() => {
-      if (current === p) detectHumanEdits();
-    }, 300);
     return p.snapshot();
   });
   handle('project:close', () => {

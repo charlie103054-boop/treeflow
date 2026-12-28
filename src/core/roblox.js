@@ -433,6 +433,12 @@ async function exclusive(fn) {
   try { return await fn(); } finally { busy = false; activeSeq = undefined; progress = ''; }
 }
 
+async function previewBytes(p) {
+  const base=authorize(p,'build'),set=local(p);
+  const keys=new Set(set.map(s=>JSON.stringify(s.path)));
+  const remove=load(p,'map').filter(s=>!keys.has(JSON.stringify(s.path)));
+  return job(p,'build',base,{set,remove});
+}
 function buildRelease(p) {
   return exclusive(async () => {
     if (p.runner.running.size || p.runner.queue.length) fail('請等任務卡結束');
@@ -586,7 +592,7 @@ function status(p) {
     syncedAt:list.flatMap(r => r.actions).find(a => a.revisionId && a.revisionId === synced?.revision)?.time || c?.syncedAt,
     lossHash:c && lossHash(c.loss), releases:list };
 }
-module.exports = { checkKey, lookupPlace, tools, config, target, save, status, exclusive, busy: () => busy, runLune, importBase, setTarget, lossHash,
+module.exports = { previewBytes, checkKey, lookupPlace, tools, config, target, save, status, exclusive, busy: () => busy, runLune, importBase, setTarget, lossHash,
   connect:(p,o) => sync(p,o,true), syncBase:(p,o) => sync(p,o,false),
   checkSyntax, buildRelease, compareRbxl, encode, decode, filename, parse, redact, local,
   publish: (p,v,o) => upload(p,v,true,o), uploadTest: (p,v,o) => upload(p,v,false,o) };

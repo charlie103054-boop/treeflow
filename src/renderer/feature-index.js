@@ -18,7 +18,7 @@ window.TFIndex = (() => {
       const jobs = (p.flow.jobs || []).filter(j=>j.feature===f.id);
       const files = unique([...(f.files||[]),...jobs.flatMap(j=>(j.work||[]).map(w=>w.file))]).filter(x=>x && !hidden(x));
       const ids = unique(jobs.flatMap(j=>[...(j.cards||[]),...(j.work||[]).map(w=>w.card)])).filter(id=>cards.has(id));
-      rows.push({group:'流程功能',name:f.name,desc:f.desc,files,cards:ids,tag:'流程登記'});
+      rows.push({group:'流程功能',name:f.name,desc:f.desc,files,cards:ids,tag:'流程登記',job:jobs.at(-1)});
     }
     const links = new Map([...nodes.keys()].map(k=>[k,[]]));
     for (const r of rows) for (const f of r.files) links.get(f)?.push(r);
@@ -34,7 +34,7 @@ window.TFIndex = (() => {
   function record(p,i,value) {
     const r=p.featureIndex?.[i];
     if (!r?.check || !status.includes(value)) return false;
-    try { localStorage.setItem(storageKey(p,r),JSON.stringify({value,time:Date.now()})); return true; }
+    try { last=null; localStorage.setItem(storageKey(p,r),JSON.stringify({value,time:Date.now()})); return true; }
     catch { return false; }
   }
   let last;
@@ -43,6 +43,17 @@ window.TFIndex = (() => {
     const html = draw(p,mode,query,page,filter);
     last={p,mode,query,page,filter,html};
     return html;
+  }
+  const reports=new Map();
+  function report(key,value){reports.set(key,value);last=null}
+  function actions(j,p,r){
+    const key=JSON.stringify({dir:p.dir,...(j?{job:j.id}:{group:r.group,name:r.name})});
+    const btn=(a,t,v=j?.id||'')=>'<button type="button" data-a="'+a+'" data-v="'+esc(v)+'">'+t+'</button>';
+    const ready=j?.status==='等你打勾',done=j?.status==='完成';
+    return '<div class="ix-actions">'+btn('ixManual','開始試玩')+
+      (ready?btn('ixTick','✓ 打勾結案')+btn('ixBack','退回修改')+'<textarea hidden placeholder="哪裡要改？" aria-label="退回原因"></textarea>':done?btn('ixAgain','重新驗收'):'')+
+      (r?.check||j?.criteria?.length?btn('ixRun','AI 流程測試',key):'')+
+      '<output aria-live="polite">'+esc(reports.get(key))+'</output></div>';
   }
   function renderProof(v){
     if(!v||!Array.isArray(v.cases))return '';
@@ -57,7 +68,7 @@ window.TFIndex = (() => {
     const card = c => {
       const run=c.attempts?.findLast(a=>a.runsDetail?.length)?.runsDetail.at(-1);
       const owner=c.status==='進行中'?c:run||c.usage||c;
-      return button('card',c.id,[c.id+'　'+c.goal,c.status,[owner.provider,owner.model].filter(Boolean).join(' ')].filter(Boolean).join(' · '));
+      return button('card',c.id,[c.goal,c.status,[owner.provider,owner.model].filter(Boolean).join(' ')].filter(Boolean).join(' · '));
     };
     const keys=new Map(); const key = r => { if(!keys.has(r)) keys.set(r,[r.group,r.name,r.desc,r.tag,...r.files,...r.cards.map(id=>id+' '+cards.get(id)?.goal)].join(' '));return keys.get(r); };
     const folder = (name,items,open) => '<details'+(open?' open':'')+'><summary>'+esc(name)+' <small>'+items.length+'</small></summary>'+items.join('')+'</details>';
@@ -82,7 +93,7 @@ window.TFIndex = (() => {
           const refs=g.refs.map(id=>cards.has(id)?card(cards.get(id)):esc(label(id))).join(' ');
           const notes=(g.notes||[]).slice(-6).reverse().map(n=>'<details><summary>'+esc(label(n.id))+' · '+esc(n.who)+' · 第 '+esc(n.run)+' 輪提案</summary><p>'+esc(n.text).replaceAll('\n','<br>')+'</p></details>').join('');
           const checks=g.checks?.length?'<p>同項檢查重跑通過 · '+esc(g.checks.join('、'))+'</p>':'';
-          const proof=g.refs.map(id=>jobs.get(id)?.verification).filter(Boolean).map(renderProof).join('');
+          const proof=g.refs.some(id=>jobs.get(id)?.verification)?button('ixMode','review','查看驗收紀錄'):'';
           return '<article class="ix-case"><h3>'+esc(g.kind)+' · '+esc(name)+'</h3><small>'+esc(g.agents.join('、'))+'　'+g.refs.length+' 筆紀錄　'+esc(g.status)+'</small><p>'+esc(g.action)+'</p>'+checks+notes+proof+refs+'</article>';
         });
       }
@@ -96,20 +107,24 @@ window.TFIndex = (() => {
       for(const j of p.flow?.jobs||[]){
         const goal=String(j.goal||j.work?.[0]?.what||'').split(/[。\n]/)[0].slice(0,120);
         if(!match(goal,j.name,j.id,j.status,j.ask))continue;
-        add(j.status,()=>'<article class="ix-case"><h3>'+esc(j.name||goal||'待驗收功能')+'</h3>'+(j.name&&goal&&goal!==j.name?'<p>'+esc(goal)+'</p>':'')+'<p>'+esc(j.ask||j.why||'尚無驗收意見')+'</p>'+renderProof(j.verification)+(j.cards||[]).filter(id=>cards.has(id)).map(id=>card(cards.get(id))).join('')+'</article>');
+        const done=j.status==='完成';
+        const hint=done?'已結案 · 無需再打勾，若有問題可重新驗收':j.ask||j.why||j.status;
+        add(j.status,()=>'<article class="ix-case"><h3>'+esc(j.name||goal||'待驗收功能')+'</h3><p>'+esc(hint)+'</p>'+
+          (j.unseen?'<small>AI 未檢查畫面</small>':'')+actions(j,p)+
+          '<details><summary>需求與實測紀錄</summary><p>'+esc(goal)+'</p>'+renderProof(j.verification)+(j.cards||[]).filter(id=>cards.has(id)).map(id=>card(cards.get(id))).join('')+'</details></article>');
       }
     } else if(mode==='play'){
       const cases=p.featureIndex.map((r,i)=>({r,i,...result(p,r)})).filter(c=>typeof c.r.check==='string'&&c.r.check);
       const controls=['全部',...status].map(t=>'<button type="button" data-a="ixFilter" data-v="'+t+'" aria-pressed="'+(filter===t)+'">'+t+' '+cases.filter(c=>t==='全部'||(c.value||'待測')===t).length+'</button>').join('');
       info='<div class="n-chips">'+controls+'</div><small>手動試玩紀錄保存在本機，改動後請重新驗證。點功能名稱可查相關檔案。</small>';
       for(const {r,i,value='待測',time} of cases)if((filter==='全部'||filter===value)&&match(r.name,r.group,r.check)){
-        add(r.group,()=>'<div class="ix-case">'+button('ixFeature',r.name,r.name)+'<p>'+esc(r.check)+'</p><div class="n-chips">'+status.map(t=>'<button type="button" data-a="ixMark" data-v="'+i+'|'+t+'" aria-pressed="'+(t===value)+'">'+t+'</button>').join('')+(time?'<small>'+esc(new Date(time).toLocaleString('zh-TW'))+'</small>':'')+'</div></div>');
+        add(r.group,()=>'<div class="ix-case">'+button('ixFeature',r.name,r.name)+'<p>'+esc(r.check)+'</p>'+actions(null,p,r)+'<div class="n-chips">'+status.map(t=>'<button type="button" data-a="ixMark" data-v="'+i+'|'+t+'" aria-pressed="'+(t===value)+'">'+t+'</button>').join('')+(time?'<small>'+esc(new Date(time).toLocaleString('zh-TW'))+'</small>':'')+'</div></div>');
       }
     } else if (mode==='feat') {
       for (const r of rows) {
         if (!match(key(r))) continue;
         const missing = r.files.filter(f=>!nodes.has(f)).length;
-        add(r.group,()=>'<details'+(q?' open':'')+'><summary>'+esc(r.name)+' <small>'+esc(r.tag)+' · '+r.files.length+' 檔 · '+r.cards.length+' 卡'+(missing?' · 缺 '+missing+' 檔':'')+'</small></summary><p>'+esc(r.desc)+'</p>'+r.files.map(file).join('')+(r.cards.length?folder('任務紀錄',r.cards.map(id=>card(cards.get(id))),q&&r.cards.some(id=>match(id,cards.get(id)?.goal))):'')+'</details>');
+        add(r.group,()=>'<details'+(q?' open':'')+'><summary>'+esc(r.name)+' <small>'+esc(r.tag)+' · '+r.files.length+' 檔 · '+r.cards.length+' 卡'+(missing?' · 缺 '+missing+' 檔':'')+'</small></summary><p>'+esc(r.desc)+'</p>'+r.files.map(file).join('')+(r.cards.length?folder('任務紀錄',r.cards.map(id=>card(cards.get(id))),q&&r.cards.some(id=>match(id,cards.get(id)?.goal))):'')+'</details>'+(r.job?actions(r.job,p):r.check?actions(null,p,r)+'<div class="n-chips">'+status.map(t=>'<button type="button" data-a="ixMark" data-v="'+p.featureIndex.findIndex(x=>x.name===r.name&&x.group===r.group)+'|'+t+'" aria-pressed="'+(t===(result(p,r).value||'待測'))+'">'+(t==='通過'?'✓ 通過':t)+'</button>').join('')+'</div>':'')); 
       }
       for (const c of others) if (match(c.id,c.goal)) add('尚未關聯的任務',()=>card(c));
     } else {
@@ -120,8 +135,13 @@ window.TFIndex = (() => {
         add(dir,()=>'<details'+(q?' open':'')+'><summary>'+esc(n.name)+' <small>'+rs.length+' 個功能</small></summary>'+file(path)+'<small>'+esc(path)+'</small><p>'+esc(n.description)+'</p>'+rs.map(r=>button('ixFeature',r.name,r.group+' › '+r.name)).join('')+'</details>');
       }
     }
+    function tile(g,html){
+      const art=mode==='file'?'📄':mode==='learn'?'💡':mode==='review'?'📋':
+        /拋竿|釣/.test(g)?'🎣':/層級|怪物/.test(g)?'🐙':/成長|拉扯/.test(g)?'💪':/收穫/.test(g)?'🐟':/裝備/.test(g)?'🎒':/介面/.test(g)?'🎮':/存檔/.test(g)?'💾':/測試/.test(g)?'🧪':'🧩';
+      return '<section class="ix-tile"><header><span aria-hidden="true">'+art+'</span><small>'+esc(g)+'</small></header>'+html+'</section>';
+    }
     const pager = total>limit ? '<div class="n-chips">'+(page?button('ixPage',page-1,'上一頁'):'')+'<small>第 '+(page+1)+' / '+Math.ceil(total/limit)+' 頁</small>'+((page+1)*limit<total?button('ixPage',page+1,'下一頁'):'')+'</div>' : '';
-    return start+info+pager+([...groups].map(([g,items])=>folder(g,items,q||['play','learn','review'].includes(mode)||groups.size===1)).join('')||'<p>沒有符合的項目。</p>')+'</div>';
+    return start+info+pager+'<div class="ix-grid ix-'+mode+'">'+([...groups].flatMap(([g,items])=>items.map(html=>tile(g,html))).join('')||'<p>沒有符合的項目。</p>')+'</div></div>';
   }
-  return {build,render,record};
+  return {build,render,record,actions,report};
 })();

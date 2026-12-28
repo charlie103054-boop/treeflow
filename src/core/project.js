@@ -249,11 +249,12 @@ function readFeatureIndex(dir) {
 }
 
 class Project {
-  constructor(tree, settings) {
+  constructor(tree, settings, lazy=false) {
     this.tree = tree;
     this.featureIndex = readFeatureIndex(tree.dir);
     // 判斷失敗不擋開啟方案；AI 讀檔時鉤子會再判斷一次，判斷不出來就擋下。
-    try { priv.scan(tree); } catch (e) { this.privateError = e.message; }
+    this.pendingScan=lazy && fs.existsSync(path.join(tree.dir,".tree",priv.FILE));
+    try { if(!this.pendingScan) priv.scan(tree); } catch (e) { this.privateError = e.message; }
     this.cards = new CardStore(tree.dir);
     this.history = new History(tree);
     this.runner = new Runner({ tree, cards: this.cards, history: this.history, settings });
@@ -275,7 +276,7 @@ class Project {
     return p;
   }
 
-  static open(dir, settings) {
+  static open(dir, settings, lazy=false) {
     let tree;
     try {
       tree = Tree.load(dir);
@@ -285,8 +286,7 @@ class Project {
       }
       throw e;
     }
-    const p = new Project(tree, settings);
-    // 補算上次 TreeFlow 被關掉時還在跑的 AI 用量；補不到也不擋開啟。
+    const p = new Project(tree, settings, lazy);
     try { ledger.recover(dir); } catch {}
     return p;
   }

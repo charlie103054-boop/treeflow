@@ -290,14 +290,17 @@ window.TFPages = (() => {
     if (!b || !root.contains(b)) return;
     const a = b.dataset.a, v = b.dataset.v;
     if (a === 'back') return back();
-    if(['ixTick','ixAgain','ixBack','ixRun'].includes(a)){
+    if(['ixTick','ixAgain','ixBack','ixRun','ixManual'].includes(a)){
       const panel=b.closest('.ix-actions'),out=panel.querySelector('output'),input=panel.querySelector('textarea');
       if(a==='ixBack' && input.hidden){input.hidden=false;input.focus();b.textContent='送出退回';return}
       if(a==='ixBack' && !input.value.trim()){out.textContent='請寫下要改的地方';input.focus();return}
       const buttons=panel.querySelectorAll('button');
       buttons.forEach(x=>x.disabled=true);
       try{
-        if(a==='ixRun'){
+        if(a==='ixManual'){
+          out.textContent='正在開啟試玩副本…';
+          out.textContent=(await io.call('studio:manual',io.project().dir)).summary;
+        }else if(a==='ixRun'){
           out.textContent='測試中，結果會顯示在這裡…';
           const target=JSON.parse(v);
           const r=await io.call('studio:playtest',target);
