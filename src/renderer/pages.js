@@ -147,17 +147,35 @@ window.TFPages = (() => {
   function silence() { try { playing?.stop(); } catch {} playing = null; }
 
   // ---------- 函式庫：先寫看得懂的用途，程式名字縮小 ----------
+  const friendly={
+    SettleCatch:['結算力量和耐力','拉扯結束時計算成長。沒連打就不增加。'],
+    StrengthSettle:['顯示力量和耐力變化','收到結算結果後，顯示增加多少和前後數值。'],
+    GetCastDistance:['計算拋竿距離','用蓄力、力量和仰角決定能拋多遠。'],
+    GetPullTimeMult:['計算拉扯時間倍率','用耐力決定能多撐多久。'],
+    GetLineLength:['取得釣線長度','判斷這把竿最遠能拋幾米。'],
+    GetFlightTime:['計算浮標飛行時間','拋竿後決定浮標多久落水。'],
+    MetersToStuds:['把公尺換成場景距離','用來定位浮標落點。'],
+    StudsToMeters:['把場景距離換成公尺','用來顯示拋竿飛了多遠。'],
+    QteAdvance:['推進連打進度','依每次操作更新拉扯進度。']
+  };
+  let similar=null;
   function fnRow(f) {
-    const on = opened === f.file + '#' + f.name;
-    return `<button type="button" class="n-li" data-a="fn" data-v="${esc(f.file + '#' + f.name)}" aria-expanded="${on}"><b>${esc(f.desc || '還沒有說明')}</b><code>${esc(f.name.split(/[.:]/).at(-1))}</code></button>` +
-      (on ? `<div class="n-more soft"><span>要給它：${esc(f.params || '不用')}</span><span>會回傳：${esc(f.ret || '沒寫')}</span><span>程式裡叫 <code>${esc(f.name)}</code>，在 ${esc(base(f.file))}${f.usedBy ? '，' + f.usedBy + ' 個檔案在用' : ''}</span></div>` : '');
+    const key=f.file+'#'+f.name,on=opened===key,id=f.name.split(/[.:]/).at(-1);
+    const parts=(f.desc||'').split(/[。；：，=]/).map(t=>t.trim()).filter(Boolean);
+    const known=/^(FishingService|FishingConfig|Config|CatchController|CastFxController)\./.test(f.name)&&friendly[id];
+    const title=known?.[0]||parts[0]?.slice(0,24)||id;
+    const sub=known?.[1]||parts[1]?.slice(0,45)||f.ret&&('回傳 '+f.ret.slice(0,35))||base(f.file)+' · '+(f.open?'其他檔案可使用':'只在這個檔案內使用');
+    return `<button type="button" class="n-li" data-a="fn" data-v="${esc(key)}" aria-expanded="${on}"><b>${esc(title)}<small class="soft">${esc(sub)}</small></b><code>${esc(id)}</code></button>` +
+      (on ? `<div class="n-more soft"><span>${esc(f.desc)}</span><span>輸入　${esc(f.params||'無')}</span><span>回傳　${esc(f.ret||'未註明')}</span><span>${esc(f.file)} · 第 ${esc(f.line)} 行</span><span>可能引用　${esc(f.refs?.join('、')||'未找到其他檔案')}</span></div>` : '');
   }
   function library() {
     if (query.trim()) return !found ? '' : found.length ? `<div class="n-list">${found.map(fnRow).join('')}</div>` : none('沒有這個函式。寫代碼 AI 會寫好，自動加進來。');
     if (!lib) return '';
     if (!lib.length) return none('還沒有函式。AI 寫好就會自動出現。');
     const sort = `<button type="button" class="sea-btn n-sort" data-a="sort" ${sorting ? 'disabled' : ''}>${sorting ? 'AI 正在分類，約一兩分鐘' : '讓 AI 重新分類'}</button>`;
-    return `<div class="n-list">${lib.map(g => `<button type="button" class="n-li n-gt" data-a="group" data-v="${esc(g.name)}" aria-expanded="${openGroup === g.name}"><b>${esc(g.name)}${g.what ? `<small class="soft">${esc(g.what)}</small>` : ''}</b><span class="soft">${g.rows.length} 個</span></button>${openGroup === g.name ? `<div class="n-in-g n-list">${g.rows.map(fnRow).join('')}</div>` : ''}`).join('')}</div>${sort}`;
+    const compare='<button type="button" class="sea-btn" data-a="similar">'+(similar?'返回分類':'查看可合併候選')+'</button>';
+    if(similar)return compare+'<p class="soft">按程式片段重疊度排序。合併前請比對輸入、回傳、狀態變更與執行端。</p>'+ (similar.map(x=>'<article class="n-card"><strong>程式片段重疊 '+x.score+'%</strong>'+[x.a,x.b].map(f=>'<small class="soft">'+esc(base(f.file))+' · 第 '+esc(f.line)+' 行</small>'+fnRow(f)).join('')+'</article>').join('')||none('沒有高度相似的函式'));
+    return compare+`<div class="n-list">${lib.map(g => `<button type="button" class="n-li n-gt" data-a="group" data-v="${esc(g.name)}" aria-expanded="${openGroup === g.name}"><b>${esc(g.name)}${g.what ? `<small class="soft">${esc(g.what)}</small>` : ''}</b><span class="soft">${g.rows.length} 個</span></button>${openGroup === g.name ? `<div class="n-in-g n-list">${g.rows.map(fnRow).join('')}</div>` : ''}`).join('')}</div>${sort}`;
   }
   // 請 AI 定分類規則再歸類；離開這頁也會做完
   async function sortLib() {
@@ -196,7 +214,10 @@ window.TFPages = (() => {
     pick: () => `<div class="n-card"><h3>哪些給品味測試 AI 看？</h3><div class="n-chips">${KINDS.map(k => `<button type="button" data-a="kind" data-v="${k}" aria-pressed="${!!node()?.kinds?.includes(k)}">${k}</button>`).join('')}</div><p class="soft">手感不給 AI 測，會直接到「我打勾」讓你自己試。</p></div>`,
     taste,
     lib: () => `<div id="libs">${library()}</div>`,
-    ok: () => '',
+    ok: () => cur.inbox?'':(io.project().flow?.jobs||[]).filter(j=>['等你打勾','完成'].includes(j.status))
+      .sort((a,b)=>Number(a.status==='完成')-Number(b.status==='完成')||String(b.endedAt||'').localeCompare(String(a.endedAt||'')))
+      .map(j=>'<article class="n-card"><h3>'+esc(j.name||j.goal)+'</h3><p>'+esc(j.status==='完成'?'已驗收 · '+(j.endedAt?new Date(j.endedAt).toLocaleString('zh-TW'):'已結案'):j.ask||'待你驗收')+'</p>'+
+        (j.unseen?'<small class="soft">AI 未檢查畫面</small>':'')+window.TFIndex.actions(j,io.project())+'</article>').join(''),
     ai: () => { const l = data.filter(f => f.at === cur.id && f.s === 'test'); return l.length ? `<div class="n-gr">${l.map(fCard).join('')}</div>` : none(esc(node()?.d || '')); },
   };
   const node = () => cur?.inbox ? cur : io.project().flow?.graph.nodes.find(n => n.id === cur?.id);
@@ -228,10 +249,10 @@ window.TFPages = (() => {
     q('.n-back span').textContent = f ? n.n : '流程';
     q('h2').textContent = f ? f.name : n.n;
     // 停在這一步、要你決定的事放最上面；「我打勾」收其他全部
-    const asks = io.asks(n), key = JSON.stringify(asks.map(a => [a.key, a.kind, a.title, a.hint, a.shots])), top = q('.n-asks');
+    const asks = io.asks(n).filter(a=>n.t!=='ok'||cur.inbox||!io.project().flow?.jobs?.some(j=>j.status==='等你打勾'&&a.key==='job-'+j.id&&!j.shots?.length)), key = JSON.stringify(asks.map(a => [a.key, a.kind, a.title, a.hint, a.shots])), top = q('.n-asks');
     if (key !== askKey && !(top.contains(document.activeElement) && document.activeElement.value)) {
       askKey = key;
-      top.replaceChildren(...(asks.length ? asks.map(io.askCard) : n.t === 'ok' ? [Object.assign(document.createElement('p'), { className: 'n-none soft', textContent: '現在沒有要你看的。' })] : []));
+      top.replaceChildren(...(asks.length ? asks.map(io.askCard) : n.t === 'ok' && (cur.inbox||!io.project().flow?.jobs?.some(j=>['完成','等你打勾'].includes(j.status))) ? [Object.assign(document.createElement('p'), { className: 'n-none soft', textContent: '現在沒有要你看的。' })] : []));
     }
     const indexed = !f && ['feat','file'].includes(n.t) && window.TFIndex;
     const find = q('.n-find');
@@ -290,7 +311,7 @@ window.TFPages = (() => {
     if (!b || !root.contains(b)) return;
     const a = b.dataset.a, v = b.dataset.v;
     if (a === 'back') return back();
-    if(['ixTick','ixAgain','ixBack','ixRun','ixManual'].includes(a)){
+    if(['ixRetick','ixTick','ixAgain','ixBack','ixRun','ixManual'].includes(a)){
       const panel=b.closest('.ix-actions'),out=panel.querySelector('output'),input=panel.querySelector('textarea');
       if(a==='ixBack' && input.hidden){input.hidden=false;input.focus();b.textContent='送出退回';return}
       if(a==='ixBack' && !input.value.trim()){out.textContent='請寫下要改的地方';input.focus();return}
@@ -307,8 +328,8 @@ window.TFPages = (() => {
           window.TFIndex.report(v,r.summary);
           out.textContent=r.summary;
         }else{
-          await io.call({ixTick:'flow:tick',ixAgain:'flow:reopen',ixBack:'flow:back'}[a],v,input?.value?.trim());
-          io.toast({ixTick:'已驗收並結案，紀錄保留在驗收中心',ixAgain:'已重新開啟驗收',ixBack:'已退回功能 AI'}[a]);
+          await io.call({ixRetick:'flow:retick',ixTick:'flow:tick',ixAgain:'flow:reopen',ixBack:'flow:back'}[a],v,input?.value?.trim());
+          io.toast({ixRetick:'已更新你的驗收時間',ixTick:'已驗收並結案，紀錄保留在驗收中心',ixAgain:'已重新開啟驗收',ixBack:'已退回功能 AI'}[a]);
         }
       }catch(err){out.textContent=err.message||'無法執行，請稍後再試'}
       finally{buttons.forEach(x=>x.disabled=false)}
@@ -339,6 +360,11 @@ window.TFPages = (() => {
     if (a === 'seg') { const i = v.lastIndexOf('|'); seg[v.slice(0, i)] = Number(v.slice(i + 1)); return moveTree(); }
     if (a === 'who') who = v;
     if (a === 'see') { see = v; silence(); }
+    if(a==='similar'){
+      b.disabled=true;
+      try{similar=similar?null:await io.call('flow:similar');if(cur?.t==='lib')paint()}catch{}finally{b.disabled=false}
+      return;
+    }
     if (a === 'fn') opened = opened === v ? '' : v;
     if (a === 'group') openGroup = openGroup === v ? '' : v;
     if (a === 'snd') {
@@ -359,7 +385,7 @@ window.TFPages = (() => {
   return {
     ST, model, alive, ring, layout: act => layout(act), openTree: id => { open3 = id; },
     mount(el, tools) {
-      root = el; io = tools; cur = null; data = []; lib = found = null; open3 = who = opened = openGroup = ''; seg = {}; TP.clear(); sounds.clear();
+      root = el; io = tools; cur = null; data = []; similar=null; lib = found = null; open3 = who = opened = openGroup = ''; seg = {}; TP.clear(); sounds.clear();
       root.innerHTML = `<header><button type="button" class="n-back" data-a="back">${line('M15 5l-7 7 7 7')}<span>流程</span></button><span class="n-ic"></span><h2></h2><button type="button" class="ib n-gear" data-a="gear" aria-label="這個圖示的設定" title="設定">${line('M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5')}</button></header>
 <div class="n-scroll"><div class="n-in"><input type="search" class="n-find" aria-label="找函式" placeholder="用平常的話找，例如：把東西存起來" hidden><div class="n-asks"></div><div class="n-body"></div></div></div>`;
       root.onclick = click;

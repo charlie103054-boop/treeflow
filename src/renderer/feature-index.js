@@ -51,7 +51,7 @@ window.TFIndex = (() => {
     const btn=(a,t,v=j?.id||'')=>'<button type="button" data-a="'+a+'" data-v="'+esc(v)+'">'+t+'</button>';
     const ready=j?.status==='等你打勾',done=j?.status==='完成';
     return '<div class="ix-actions">'+btn('ixManual','開始試玩')+
-      (ready?btn('ixTick','✓ 打勾結案')+btn('ixBack','退回修改')+'<textarea hidden placeholder="哪裡要改？" aria-label="退回原因"></textarea>':done?btn('ixAgain','重新驗收'):'')+
+      (ready?btn('ixTick','✓ 打勾結案')+btn('ixBack','退回修改')+'<textarea hidden placeholder="哪裡要改？" aria-label="退回原因"></textarea>':done?btn('ixRetick','✓ 再次打勾')+btn('ixAgain','重新驗收'):'')+
       (r?.check||j?.criteria?.length?btn('ixRun','AI 流程測試',key):'')+
       '<output aria-live="polite">'+esc(reports.get(key))+'</output></div>';
   }
@@ -108,7 +108,7 @@ window.TFIndex = (() => {
         const goal=String(j.goal||j.work?.[0]?.what||'').split(/[。\n]/)[0].slice(0,120);
         if(!match(goal,j.name,j.id,j.status,j.ask))continue;
         const done=j.status==='完成';
-        const hint=done?'已結案 · 無需再打勾，若有問題可重新驗收':j.ask||j.why||j.status;
+        const hint=done?'已結案 · 可再次打勾或重新驗收':j.ask||j.why||j.status;
         add(j.status,()=>'<article class="ix-case"><h3>'+esc(j.name||goal||'待驗收功能')+'</h3><p>'+esc(hint)+'</p>'+
           (j.unseen?'<small>AI 未檢查畫面</small>':'')+actions(j,p)+
           '<details><summary>需求與實測紀錄</summary><p>'+esc(goal)+'</p>'+renderProof(j.verification)+(j.cards||[]).filter(id=>cards.has(id)).map(id=>card(cards.get(id))).join('')+'</details></article>');

@@ -6,6 +6,7 @@ module.exports = function register({ handle, need,  }) {
   handle('flow:reset', flowCall(f => f.reset()));
   handle('flow:enable', flowCall((f, on) => f.enable(on === true)));
   handle('flow:confirm', flowCall((f, id) => { f.confirm(id); }));
+  handle('flow:retick', flowCall((f,id)=>{ f.tick(id,true); }));
   handle('flow:reopen', flowCall((f,id)=>{ f.reopenReview(id); }));
   handle('flow:tick', flowCall((f, id) => { f.tick(id); }));
   handle('flow:back', flowCall((f, id, note) => { f.back(id, note); }));
@@ -15,7 +16,7 @@ module.exports = function register({ handle, need,  }) {
     return { snapshot: p.snapshot() };
   });
   const library = require('../core/library');
-  const plainFn = e => ({ name: e.name, params: e.params, file: e.file, desc: e.desc, ret: e.ret, words: e.words, usedBy: e.usedBy.length, open: e.open });
+  const plainFn = e => ({ line:e.line, refs:e.usedBy, name: e.name, params: e.params, file: e.file, desc: e.desc, ret: e.ret, words: e.words, usedBy: e.usedBy.length, open: e.open });
   handle('flow:library', query => {
     const p = need();
     library.sync(p.tree);
@@ -27,6 +28,14 @@ module.exports = function register({ handle, need,  }) {
     library.sync(p.tree);
     return library.grouped(p.tree, p.flow.data.features.map(f => ({ name: f.name, files: p.flow.filesOf(f) }))).map(g => ({ name: g.name, what: g.what || '', rows: g.rows.map(plainFn) }));
   }
+  handle('flow:similar', () => {
+    const p=need();
+    library.sync(p.tree);
+    const list=library.entries(p.tree.dir), by=new Map(list.map(x=>[x.key,x]));
+    return library.duplicates(p.tree,list.map(x=>x.key),list).filter(x=>x.similarity>=60)
+      .sort((a,b)=>b.similarity-a.similarity)
+      .map(x=>({score:x.similarity,a:plainFn(by.get(x.key)),b:plainFn(by.get(x.like))}));
+  });
   handle('flow:libraryAll', () => libraryAll(need()));
   handle('flow:organize', async () => {
     const p = need();

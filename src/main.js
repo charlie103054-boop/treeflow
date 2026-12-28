@@ -715,30 +715,67 @@ function registerIpc() {
     })();
     return playing;
   }
+  let manualCopy;
   handle('studio:manual', dir=>rb.exclusive(async()=>{
     const p=need();
     if(p.tree.dir!==dir||playing)throw Error('方案已切換或正在測試');
     if(p.runner.running.size)throw Error('請等寫入中的任務完成');
     const data=await rb.previewBytes(p);
     if(current!==p)throw Error('方案已切換');
-    const name='TreeFlow-'+require('crypto').randomUUID();
-    const file=path.join(require('os').tmpdir(),name+'.rbxl');
-    fs.writeFileSync(file,data,{flag:'wx'});
-    const error=await require('electron').shell.openPath(file);
-    if(error)throw Error(error);
+    const name=p.tree.root.name.replace(/^roblox\s+/i,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,55)+'－試玩';
+    const folder=path.join(p.tree.dir,'.tree','roblox','preview');
+    fs.mkdirSync(folder,{recursive:true});
+    if(fs.realpathSync(folder)!==path.join(fs.realpathSync(p.tree.dir),'.tree','roblox','preview'))throw Error('試玩資料夾不能是連結');
+    const file=path.join(folder,name+'.rbxl'),stamp=file+'.sha256';
+    const hash=b=>require('crypto').createHash('sha256').update(b).digest('hex');
+    const next=hash(data);
+    for(const entry of [file,stamp]){
+      const stat=fs.lstatSync(entry,{throwIfNoEntry:false});
+      if(stat&&!stat.isFile())throw Error('試玩檔案不能是連結或目錄');
+    }
+    const previous=fs.existsSync(file)?hash(fs.readFileSync(file)):null;
+    const preserve=previous && previous!==next && (!fs.existsSync(stamp)||fs.readFileSync(stamp,'utf8')!==previous);
     const mcp=new studioSync.StudioMcp();
     try{
       await mcp.start();
-      for(let n=0;n<45 && current===p;n++){
-        const {studios=[]}=JSON.parse(await mcp.call('list_roblox_studios',{}));
-        const s=studios.find(x=>[name,name+'.rbxl'].includes(x.name)&&x.mode==='Edit');
-        if(s && current===p){
-          await mcp.call('start_stop_play',{is_start:true,studio_id:s.id});
-          return {summary:'已開始試玩，玩完可直接在卡上驗收。'};
+      const studios=async()=>JSON.parse(await mcp.call('list_roblox_studios',{})).studios||[];
+      const available=await studios();
+      const same=s=>!s.persistedToCloud && (s.file||s.name)===name+'.rbxl';
+      const existing=available.find(same);
+      if(existing && (previous!==next||!manualCopy||existing.id!==manualCopy.id||file!==manualCopy.file))throw Error('請關閉上一份試玩副本，避免用錯版本。');
+      if(existing?.mode==='Play')return {summary:'試玩已開啟，可直接操作。'};
+      if(!existing && next!==previous){
+        if(preserve)fs.copyFileSync(file,path.join(folder,'保留手動修改-'+previous.slice(0,12)+'.rbxl'),fs.constants.COPYFILE_EXCL);
+        for(const dest of [file,stamp]){
+          const tmp=dest+'.'+require('crypto').randomUUID();
+          fs.writeFileSync(tmp,dest===file?data:next,{flag:'wx'});
+          fs.renameSync(tmp,dest);
         }
-        await new Promise(r=>setTimeout(r,1000));
       }
-      throw Error('未能連上試玩副本，沒有啟動其他場景。');
+      const idle=available.find(s=>s.mode==='Unavailable'&&s.state==='Place is not open');
+      if(current!==p)throw Error('方案已切換');
+      let expected=existing?.id;
+      if(!existing && idle){
+        const result=JSON.parse(await mcp.call('open_place',{studio_id:idle.id,file_path:file}));
+        if(!result.opened)throw Error('無法開啟本機試玩副本');
+        expected=result.studio_id||idle.id;
+      }else if(!existing){
+        const error=await require('electron').shell.openPath(file);
+        if(error)throw Error('無法開啟副本，請先開啟 Studio 首頁。');
+      }
+      let starting=false;
+      for(let n=0;n<60 && current===p;n++){
+        const s=(await studios()).find(x=>same(x)&&(!expected||x.id===expected));
+        if(s)manualCopy={id:s.id,file};
+        if(current!==p)break;
+        if(s?.mode==='Play')return {summary:'已進入試玩。玩完按停止，回來打勾或退回。'};
+        if(s?.mode==='Edit'&&!starting){
+          starting=true;
+          await mcp.call('start_stop_play',{is_start:true,studio_id:s.id});
+        }
+        await new Promise(r=>setTimeout(r,500));
+      }
+      throw Error('尚未確認副本進入試玩，沒有變更驗收狀態。');
     }finally{mcp.close()}
   }));
   handle('studio:playtest', async target => {

@@ -674,22 +674,25 @@ const rules = looks => [
 // 太常見的名字，同名不算重複
 const COMMON = new Set('main init start stop run new create update get set load save open close render draw setup reset destroy tick step handle parse format test add remove toString clone'.split(' '));
 // 新函式跟庫裡已有的是不是同一個。sure：幾乎一樣，要退回；否則只是像，提醒而已。
-function duplicates(tree, keys) {
-  const list = entries(tree.dir), want = new Set(keys), out = [];
+function duplicates(tree, keys, list=entries(tree.dir)) {
+  const want = new Set(keys), out = [], sets=new Map();
   for (const a of list) {
     if (!want.has(a.key)) continue;
     let best = null;
     const last = a.name.split(/[.:]/).at(-1);
     for (const b of list) {
       if (b.key === a.key || want.has(b.key) && b.key > a.key) continue;
-      const set = new Set(b.sign), same = a.sign.filter(x => set.has(x)).length;
+      if(!sets.has(b))sets.set(b,new Set(b.sign));
+      const set=sets.get(b),same=a.sign.filter(x=>set.has(x)).length;
       const body = a.sign.length >= 12 && b.sign.length >= 12 ? same / (a.sign.length + b.sign.length - same) : 0;
       const name = last.toLowerCase() === b.name.split(/[.:]/).at(-1).toLowerCase() && !COMMON.has(last) && last.length > 3;
       const twin = name && b.file !== a.file && (a.params.split(',').length === b.params.split(',').length);
-      if (body >= 0.8 || twin && (body >= 0.35 || a.desc && a.desc === b.desc)) best = { of: b, sure: true, body: Math.max(body, best?.body || 0) };
-      else if (!best?.sure && (twin || body >= 0.6)) best = { of: b, sure: false, body };
+      if (body >= 0.8 || twin && (body >= 0.35 || a.desc && a.desc === b.desc)) {
+        if(!best?.sure||body>best.body)best={of:b,sure:true,body};
+      }
+      else if (!best?.sure && (!best||body>best.body) && (twin || body >= 0.6)) best = { of: b, sure: false, body };
     }
-    if (best) out.push({ key: a.key, name: a.name, file: a.file, like: best.of.key, likeName: best.of.name, likeFile: best.of.file, sure: best.sure });
+    if (best) out.push({ key: a.key, name: a.name, file: a.file, like: best.of.key, likeName: best.of.name, likeFile: best.of.file, sure: best.sure, similarity: Math.round(best.body*100) });
   }
   return out;
 }

@@ -257,11 +257,11 @@ class Flow extends EventEmitter {
     this.say(j,'重新開啟人工驗收');
     this.store();
   }
-  tick(id) {
+  tick(id, repeat=false) {
     const j = this.job(id);
-    if (j.status !== '等你打勾') throw Error('這件還不能打勾');
+    if (j.status !== (repeat?'完成':'等你打勾')) throw Error('這件還不能打勾');
     Object.assign(j, { status: '完成', endedAt: new Date().toISOString(), ask: undefined });
-    this.say(j, '你打勾了');
+    this.say(j, repeat?'你再次打勾了':'你打勾了');
     this.store();
   }
   // 你退回或回答：帶著你的話回到功能 AI，次數重新算
